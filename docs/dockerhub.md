@@ -50,7 +50,7 @@ Once the exact tag passes graph verification and native discovery, the writer re
 
 For a failed automatic mirror, rerun the failed mirror job in the original stable tag run. Its tag ref is eligible under the normal environment policy. A retry reuses the verified immutable GHCR source and rechecks ownership of `latest`. Tag reruns execute the workflow from that tag. A historical release whose workflow predates the mirror, or a repair that needs newer reviewed code, requires the manual recovery procedure below.
 
-Use **Docker Hub stable mirror** on reviewed `main` for a read-only preview. Obtain the full source commit and index digest from the original successful image job, including its source discovery and alias results. Confirm the tag still peels to that commit. Verify the original GHCR evidence independently. For example, use the following commands after setting the three variables to the reviewed values.
+Use **dockerhub** on reviewed `main` for a read-only preview. Obtain the full source commit and index digest from the original successful image job, including its source discovery and alias results. Confirm the tag still peels to that commit. Verify the original GHCR evidence independently. For example, use the following commands after setting the three variables to the reviewed values.
 
 ```bash
 corepack pnpm image:verify --version "${tag#v}" --revision "$revision" --digest "$digest"

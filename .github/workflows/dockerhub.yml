@@ -1,4 +1,4 @@
-name: Docker Hub stable mirror
+name: dockerhub
 
 on:
   workflow_call:
