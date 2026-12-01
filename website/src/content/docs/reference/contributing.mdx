@@ -132,10 +132,10 @@ and the [repository release skill](https://github.com/enthouan/trello-mcp/blob/m
 A release is complete only after the image and Registry jobs succeed, the exact
 live Registry entry matches the manifest, and the GitHub Release exists.
 
-Report Docker Hub separately. After the approved stable release tag passes its
-image checks, the mirror publishes the verified GHCR digest under the exact
+Report Docker Hub separately. After a stable release tag passes the GHCR image
+checks, the `publish` job pushes that digest to Docker Hub under the exact
 version and advances `latest` if eligible. Manual runs on `main` can preview
 the destination. For a failed tag run or an emergency historical backfill,
-follow the [Docker Hub mirror runbook](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md).
+follow the [Docker Hub publishing runbook](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md).
 
 <RepositoryLink />

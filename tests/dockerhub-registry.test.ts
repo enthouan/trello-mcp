@@ -209,7 +209,7 @@ function graph(
   };
 }
 
-describe("anonymous mirror content verification", () => {
+describe("anonymous registry content verification", () => {
   it.each(["ghcr.io", "docker.io"] as const)(
     "reads the entire original graph by raw digest and size on %s",
     async (host) => {

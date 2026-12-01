@@ -10,7 +10,7 @@ import {
   verifyImageGraph,
 } from "./mcp-registry.js";
 
-export type MirrorIdentity = z.infer<typeof imageVerificationInput>;
+export type ReleaseImageIdentity = z.infer<typeof imageVerificationInput>;
 const indexType = "application/vnd.oci.image.index.v1+json";
 const manifestType = "application/vnd.oci.image.manifest.v1+json";
 const endpoints = {
@@ -348,7 +348,7 @@ export class PublicRegistry {
     };
   }
 
-  async identity(digest: string): Promise<MirrorIdentity> {
+  async identity(digest: string): Promise<ReleaseImageIdentity> {
     imageVerificationInput.shape.digest.parse(digest);
     const index = await this.index(digest);
     const labels = await imageIdentity(
@@ -358,7 +358,7 @@ export class PublicRegistry {
     return imageVerificationInput.parse({ digest, ...labels });
   }
 
-  async verify(expected: MirrorIdentity) {
+  async verify(expected: ReleaseImageIdentity) {
     const { digest, version, revision } =
       imageVerificationInput.parse(expected);
     const index = await this.index(digest);

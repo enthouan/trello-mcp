@@ -109,8 +109,8 @@ async function removeContainer(
   }
 }
 
-// The default path accepts only an immutable mirror or GHCR release. The
-// existing manual discover command also supports locally built images.
+// By default, discovery requires a digest-pinned release image from GHCR or
+// Docker Hub. The manual discover command also supports locally built images.
 export async function discoverReleaseImage(
   image: string,
   expected: Expectations,

@@ -1,6 +1,9 @@
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
-import { type MirrorIdentity, MissingContent } from "./dockerhub-registry.js";
+import {
+  MissingContent,
+  type ReleaseImageIdentity,
+} from "./dockerhub-registry.js";
 import {
   compareVersions,
   imageName,
@@ -81,7 +84,7 @@ export function selectedRelease(
       `${repository}/.github/workflows/dockerhub.yml@${ref}`
   ) {
     throw new Error(
-      "Mirror recovery must run the reviewed workflow from main.",
+      "Docker Hub recovery must run the reviewed workflow from main.",
     );
   }
   if (
@@ -153,10 +156,10 @@ function matchesNewerRelease(
 // Observe tag deletions and moves without changing the checkout's original
 // annotated tag object. Tag creation reserves latest before image publication.
 export function freshReleases(
-  selected: MirrorIdentity,
+  selected: ReleaseImageIdentity,
   run: Git,
 ): ReadonlyMap<string, string> {
-  const prefix = "refs/mirror/tags/";
+  const prefix = "refs/dockerhub/tags/";
   run([
     "fetch",
     "--atomic",
@@ -212,7 +215,7 @@ export function freshReleases(
 type Dependencies = {
   releases: () => ReadonlyMap<string, string>;
   tagDigest: (tag: string) => Promise<string | null>;
-  identity: (digest: string) => Promise<MirrorIdentity>;
+  identity: (digest: string) => Promise<ReleaseImageIdentity>;
   verify: () => Promise<unknown>;
   sleep?: (ms: number) => Promise<void>;
 };
@@ -224,7 +227,7 @@ type Plan = {
 };
 
 function newestRelease(
-  selected: MirrorIdentity,
+  selected: ReleaseImageIdentity,
   releases: ReadonlyMap<string, string>,
 ): string {
   if (releases.get(selected.version) !== selected.revision)
@@ -235,13 +238,13 @@ function newestRelease(
   return newest;
 }
 
-export async function planMirrorTag(
+export async function planTag(
   tag: string,
-  selected: MirrorIdentity,
+  selected: ReleaseImageIdentity,
   deps: Dependencies,
 ): Promise<Plan> {
   if (tag !== selected.version && tag !== "latest")
-    throw new Error("Unexpected mirror tag.");
+    throw new Error("Unexpected Docker Hub tag.");
   const releases = deps.releases();
   const newest = newestRelease(selected, releases);
   const previous = await deps.tagDigest(tag);
@@ -302,14 +305,17 @@ export async function planMirrorTag(
 
 class LatestReserved extends Error {}
 
-async function confirmExact(selected: MirrorIdentity, deps: Dependencies) {
+async function confirmExact(
+  selected: ReleaseImageIdentity,
+  deps: Dependencies,
+) {
   if ((await deps.tagDigest(selected.version)) !== selected.digest)
     throw new Error("Exact Docker Hub tag changed before latest publication.");
 }
 
 async function confirmedPlan(
   tag: string,
-  selected: MirrorIdentity,
+  selected: ReleaseImageIdentity,
   plan: Plan,
   deps: Dependencies,
 ) {
@@ -321,13 +327,13 @@ async function confirmedPlan(
   return `${tag} verified at ${selected.digest}; complete existing image reused.`;
 }
 
-export async function publishMirrorTag(
+export async function publishTag(
   tag: string,
-  selected: MirrorIdentity,
+  selected: ReleaseImageIdentity,
   deps: Dependencies,
   copy: (tag: string, beforeWrite: () => Promise<void>) => Promise<boolean>,
 ): Promise<string> {
-  const plan = await planMirrorTag(tag, selected, deps);
+  const plan = await planTag(tag, selected, deps);
   if (tag === "latest" && plan.action === "repair")
     throw new Error(
       "The exact image graph must be repaired before publishing latest.",
@@ -346,12 +352,12 @@ export async function publishMirrorTag(
       }
       if ((await deps.tagDigest(tag)) !== plan.previous)
         throw new Error(
-          "Destination changed before write. Inspect the mirror and retry.",
+          "Destination changed before write. Inspect the Docker Hub tag and retry.",
         );
     });
   } catch (error) {
     if (!(error instanceof LatestReserved)) throw error;
-    const current = await planMirrorTag(tag, selected, deps);
+    const current = await planTag(tag, selected, deps);
     if (current.action !== "preserve")
       throw new Error(
         "Latest ownership changed during verification. Inspect and retry.",
@@ -376,6 +382,6 @@ export async function publishMirrorTag(
     if (attempt < 4) await (deps.sleep ?? setTimeout)(1000 * 2 ** attempt);
   }
   throw new Error(
-    `Copy of ${tag} remains unconfirmed. Inspect the destination and retry only the mirror.`,
+    `Copy of ${tag} remains unconfirmed. Inspect the Docker Hub tag before retrying publication.`,
   );
 }

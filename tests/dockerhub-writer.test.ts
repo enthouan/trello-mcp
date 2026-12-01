@@ -38,7 +38,7 @@ describe("Docker Hub writer", () => {
         DOCKERHUB_USERNAME: "enthouan",
         DOCKERHUB_TOKEN: token,
         DOCKERHUB_CONFIRMED_REPOSITORY: destination,
-        MIRROR_TEMP: root,
+        DOCKERHUB_TEMP: root,
         GITHUB_TOKEN: "unrelated",
         DOCKER_CONFIG: "inherited",
       };
@@ -142,7 +142,7 @@ describe("Docker Hub writer", () => {
       const token = "test-only-token";
       const env = {
         PATH: "/usr/bin",
-        MIRROR_TEMP: root,
+        DOCKERHUB_TEMP: root,
         DOCKERHUB_USERNAME: "enthouan",
         DOCKERHUB_TOKEN: token,
         DOCKERHUB_CONFIRMED_REPOSITORY: destination,
@@ -240,14 +240,14 @@ describe("Docker Hub writer", () => {
       DOCKERHUB_CONFIRMED_REPOSITORY: destination,
       DOCKERHUB_USERNAME: "enthouan",
       DOCKERHUB_TOKEN: "test",
-      MIRROR_TEMP: tmpdir(),
+      DOCKERHUB_TEMP: tmpdir(),
     };
     for (const [tag, fields, message] of [
       ["1.2", {}, "Unexpected Docker Hub tag"],
       [
         identity.version,
         { DOCKERHUB_USERNAME: "other" },
-        "Configure the mirror publisher",
+        "Configure the Docker Hub publisher",
       ],
       [
         identity.version,
@@ -304,7 +304,7 @@ describe("Docker Hub workflow integration", () => {
       writer.concurrency.group,
     );
   });
-  it("keeps preview secret-free and all mirror writers in one queue", () => {
+  it("keeps preview secret-free and all Docker Hub writers in one queue", () => {
     expect(Object.keys(dockerhub.on).sort()).toEqual([
       "workflow_call",
       "workflow_dispatch",
@@ -330,7 +330,7 @@ describe("Docker Hub workflow integration", () => {
     expect(writer.needs).toBe("preview");
     expect(writer.if).toBe("github.event_name == 'push' || inputs.publish");
     expect(writer.concurrency).toEqual({
-      group: `docker-hub-stable-mirror-${expression("github.repository")}`,
+      group: `dockerhub-publish-${expression("github.repository")}`,
       queue: "max",
       "cancel-in-progress": false,
     });
@@ -371,9 +371,12 @@ describe("Docker Hub workflow integration", () => {
         JSON.stringify(step.env ?? {}).includes("secrets."),
       ),
     ).toEqual([commands[0], commands[2]]);
-    expect(commands[0]?.env?.DOCKERHUB_TOKEN).toBe(
-      expression("secrets.DOCKERHUB_TOKEN"),
-    );
+    for (const step of [commands[0], commands[2]]) {
+      expect(step?.env).toMatchObject({
+        DOCKERHUB_TEMP: expression("steps.regctl.outputs.directory"),
+        DOCKERHUB_TOKEN: expression("secrets.DOCKERHUB_TOKEN"),
+      });
+    }
     const pin = steps.find((step) => step.id === "regctl");
     expect(pin?.env).toEqual({
       REGCTL_VERSION: "v0.11.7",
@@ -387,7 +390,8 @@ describe("Docker Hub workflow integration", () => {
     ])
       expect(pin?.run).toContain(check);
     expect(
-      steps.find((step) => step.run?.includes('rm -rf -- "$MIRROR_TEMP"'))?.if,
+      steps.find((step) => step.run?.includes('rm -rf -- "$DOCKERHUB_TEMP"'))
+        ?.if,
     ).toContain("always()");
     expect(JSON.stringify(dockerhub)).not.toContain("continue-on-error");
   });

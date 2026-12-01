@@ -363,12 +363,12 @@ release retries repair the commit alias and the minor alias when the release
 still owns that minor line. Retry the newer release to repair a minor alias it
 owns, even when an older release's Registry publication remains outstanding.
 
-The stable release also starts a separate [Docker Hub mirror](dockerhub.md)
-from the successful image job’s verified revision and digest. Its writer uses
+The stable release also [publishes to Docker Hub](dockerhub.md) using the
+revision and digest verified by the GHCR image job. Docker Hub publication uses
 a separate queue and a tag-only environment with no required reviewer.
-Record the GHCR image, official Registry entry and secondary mirror outcomes
-individually. Complete the primary release once its existing gates pass.
-In the original stable tag run, retry whichever Docker Hub job failed
+Record the GHCR, official Registry and Docker Hub results individually.
+Complete the primary release once its existing gates pass. For tags that use
+the current environment, retry the failed Docker Hub job in its original run
 (`docker-hub / preview` or `docker-hub / publish`). Reviewed `main` supports
 manual previews. Historical backfills and repairs requiring newer
 tooling follow the [emergency manual publication procedure](dockerhub.md#emergency-manual-publication).

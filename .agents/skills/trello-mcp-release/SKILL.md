@@ -174,7 +174,7 @@ Run this immediately after the reviewed/approved release PR is merged and the
 main release workflow result is verified. The user's PR review approval covers
 the normal release-side effects for the exact `vX.Y.Z`: tag push, GHCR publish
 verification, official MCP Registry publication and exact-version verification,
-the stable Docker Hub mirror, GitHub Release creation, and milestone closure
+stable image publication to Docker Hub, GitHub Release creation, and milestone closure
 when all milestone work is done.
 
 Stop and ask for explicit approval only when a corrective action would rewrite
@@ -304,16 +304,18 @@ compares all publisher metadata with `server.json`, and requires active status.
 A Registry search result or `latest` alias alone is insufficient. Include this
 evidence in the tracking issue before closing it.
 
-## Docker Hub mirror and recovery
+## Docker Hub publication and recovery
 
 The approved release PR authorizes the subsequent genuine stable tag push and
-its automatic Docker Hub mirror. The protected environment accepts only the tag
+automatic publication to Docker Hub. The protected environment accepts only the tag
 pattern `v*.*.*` and has no required reviewer. After GHCR verification, the
 writer copies the exact release and promotes `latest` when that release owns it.
 Report GHCR, the official Registry and Docker Hub individually. Create the
 GitHub Release once the primary gates pass.
 
-For a failed automatic mirror, rerun its failed job in the original tag run.
+If Docker Hub publication fails, rerun the failed job in the original tag run
+when that run uses the current environment. Use the reviewed workflow on
+`main` for tags that used the former environment.
 For historical releases or a repair requiring current tooling, preview on
 reviewed `main` using the original stable tag, full revision and verified GHCR
 index digest. The normal environment policy denies `main` writers. Obtain
