@@ -264,8 +264,8 @@ describe("Docker Hub writer", () => {
 
 describe("Docker Hub workflow integration", () => {
   const release = workflow("release.yml");
-  const mirror = workflow("dockerhub.yml");
-  const { preview, mirror: writer } = mirror.jobs;
+  const dockerhub = workflow("dockerhub.yml");
+  const { preview, publish: writer } = dockerhub.jobs;
   it("passes verified identity to an independent stable-only consumer", () => {
     expect(release.jobs["docker-hub"]).toMatchObject({
       needs: "image",
@@ -288,7 +288,7 @@ describe("Docker Hub workflow integration", () => {
       DOCKERHUB_USERNAME: expression("secrets.DOCKERHUB_USERNAME"),
       DOCKERHUB_TOKEN: expression("secrets.DOCKERHUB_TOKEN"),
     });
-    expect(mirror.on.workflow_call.secrets).toEqual({
+    expect(dockerhub.on.workflow_call.secrets).toEqual({
       DOCKERHUB_USERNAME: { required: true },
       DOCKERHUB_TOKEN: { required: true },
     });
@@ -305,11 +305,11 @@ describe("Docker Hub workflow integration", () => {
     );
   });
   it("keeps preview secret-free and all mirror writers in one queue", () => {
-    expect(Object.keys(mirror.on).sort()).toEqual([
+    expect(Object.keys(dockerhub.on).sort()).toEqual([
       "workflow_call",
       "workflow_dispatch",
     ]);
-    expect(mirror.on.workflow_dispatch.inputs.publish).toMatchObject({
+    expect(dockerhub.on.workflow_dispatch.inputs.publish).toMatchObject({
       type: "boolean",
       default: false,
     });
@@ -324,7 +324,7 @@ describe("Docker Hub workflow integration", () => {
         run: "node --import tsx scripts/dockerhub.ts preview",
       }),
     );
-    expect(mirror.permissions).toEqual({ contents: "read" });
+    expect(dockerhub.permissions).toEqual({ contents: "read" });
     expect(writer.permissions).toBeUndefined();
     expect(writer.environment).toBe("dockerhub");
     expect(writer.needs).toBe("preview");
@@ -389,6 +389,6 @@ describe("Docker Hub workflow integration", () => {
     expect(
       steps.find((step) => step.run?.includes('rm -rf -- "$MIRROR_TEMP"'))?.if,
     ).toContain("always()");
-    expect(JSON.stringify(mirror)).not.toContain("continue-on-error");
+    expect(JSON.stringify(dockerhub)).not.toContain("continue-on-error");
   });
 });

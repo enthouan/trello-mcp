@@ -368,8 +368,9 @@ from the successful image job’s verified revision and digest. Its writer uses
 a separate queue and a tag-only environment with no required reviewer.
 Record the GHCR image, official Registry entry and secondary mirror outcomes
 individually. Complete the primary release once its existing gates pass.
-Retry a failed mirror job in its original stable tag run. Reviewed `main`
-supports manual previews. Historical backfills and repairs requiring newer
+In the original stable tag run, retry whichever Docker Hub job failed
+(`docker-hub / preview` or `docker-hub / publish`). Reviewed `main` supports
+manual previews. Historical backfills and repairs requiring newer
 tooling follow the [emergency manual publication procedure](dockerhub.md#emergency-manual-publication).
 
 The ancestry gate verifies release lineage for this workflow. Registry OIDC

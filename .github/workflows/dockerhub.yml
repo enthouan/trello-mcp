@@ -81,7 +81,7 @@ jobs:
           EXPECTED_TAG_OBJECT: ${{ inputs.tag-object }}
         run: node --import tsx scripts/dockerhub.ts preview
 
-  mirror:
+  publish:
     needs: preview
     if: github.event_name == 'push' || inputs.publish
     environment: dockerhub
