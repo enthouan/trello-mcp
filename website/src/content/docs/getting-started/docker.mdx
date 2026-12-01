@@ -56,7 +56,7 @@ Invoke-RestMethod http://127.0.0.1:3000/readyz
 
 ## Install and distribution
 
-The published OCI image is `ghcr.io/enthouan/trello-mcp`.
+Compose uses `ghcr.io/enthouan/trello-mcp`. The table lists GHCR tags.
 
 | Tag | Update behavior |
 | --- | --- |
@@ -64,6 +64,11 @@ The published OCI image is `ghcr.io/enthouan/trello-mcp`.
 | `X.Y` | Moves to the newest patch release in that minor line. |
 | `latest` | Follows the current `main` branch build and can change whenever `main` publishes. |
 | `sha-<commit>` | Pins the image produced for one exact commit. |
+
+You can also pull stable releases from [Docker Hub](https://hub.docker.com/r/enthouan/trello-mcp)
+using `docker.io/enthouan/trello-mcp:X.Y.Z`. An exact version published to both registries
+has the same image digest. Docker Hub's `latest` follows the newest eligible stable release.
+See the [Docker Hub publishing runbook](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md) for verification.
 
 ## Change host exposure deliberately
 
