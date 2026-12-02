@@ -70,6 +70,13 @@ See [Troubleshooting](troubleshooting.md) when one of those boundaries fails.
 
 ## Upgrade the published image
 
+**Before upgrading an existing tokenless Compose HTTP installation**, set a
+separate random `MCP_AUTH_TOKEN` on the server and configure the same bearer
+token on each MCP client. Both Compose manifests bind inside the container to
+`0.0.0.0`; this requires authentication by default even when Docker publishes
+only to `127.0.0.1` on the host. Update the deployment to use the new Compose
+manifest when changing the image.
+
 1. Set `TRELLO_MCP_IMAGE_TAG` in the deployment's ignored `.env` or secret
    source to the target exact `X.Y.Z` release.
 2. Pull that image and recreate the service:
@@ -136,7 +143,7 @@ Trello where possible.
 
 ## Rotate credentials
 
-The Trello credentials and optional HTTP bearer token protect different
+The Trello credentials and HTTP bearer token protect different
 boundaries. Rotate them independently and restart the server after changing its
 environment.
 

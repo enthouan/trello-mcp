@@ -64,8 +64,11 @@ async function main(): Promise<void> {
     }
   });
 
-  httpServer.listen(config.PORT, () => {
-    logger.info({ port: config.PORT }, "trello MCP server started on HTTP");
+  httpServer.listen(config.PORT, config.HOST, () => {
+    logger.info(
+      { host: config.HOST, port: config.PORT },
+      "trello MCP server started on HTTP",
+    );
   });
 
   setupShutdown(async () => {

@@ -122,10 +122,10 @@ its configuration are part of the secret-handling boundary.
 ### Direct Streamable HTTP
 
 With `TRANSPORT=http`, the Node process serves sessionful Streamable HTTP at
-`/mcp` on `PORT`, which defaults to `3000`. The process does not expose a
-separate bind-address setting: when running it directly, use host firewall,
-container publishing, or a reverse proxy to control which interfaces can reach
-the port.
+`/mcp` at `HOST:PORT`, defaulting to `127.0.0.1:3000`. A non-loopback bind
+requires `MCP_AUTH_TOKEN` by default. Before session handling, every method
+checks any supplied browser origin against loopback and `MCP_ALLOWED_ORIGINS`.
+Native clients can omit `Origin`.
 
 `/mcp` is the only MCP route. Requests to any other non-health path return
 `404` instead of reaching the MCP transport.
@@ -138,7 +138,8 @@ small status payloads.
 ### Docker Compose
 
 The published-image and local-build Compose files run the HTTP transport inside
-a container. Their host port defaults to `127.0.0.1:3000`, so the published port
+a container with `HOST=0.0.0.0` for forwarding, so they require
+`MCP_AUTH_TOKEN` by default. Their host port defaults to `127.0.0.1:3000`, so the published port
 is loopback-only unless `TRELLO_MCP_HOST_BIND_IP` is deliberately changed.
 Compose passes the required credentials and supported runtime settings into the
 container; local file uploads additionally require an upload directory to be
@@ -147,8 +148,7 @@ path.
 
 Changing the Compose bind address makes the service reachable more broadly. For
 remote access, place `/mcp` behind HTTPS and an appropriate reverse-proxy,
-network, or identity boundary. An optional shared bearer token alone is not a
-replacement for encrypted transport or deliberate exposure.
+network, or identity boundary. TLS protects the shared bearer token in transit.
 
 See [Set up your MCP client](/getting-started/clients/) for client-specific configurations and
 the README's [environment reference](/reference/configuration/) for all runtime
@@ -189,7 +189,7 @@ The two kinds of credentials protect different connections:
 | --- | --- | --- | --- |
 | `TRELLO_API_KEY` | Yes | `trello-mcp` -> Trello | Identifies the Trello Power-Up/application for outbound REST requests. |
 | `TRELLO_TOKEN` | Yes | `trello-mcp` -> Trello | Authorizes outbound requests as the Trello member who granted the token. Trello uses that member's visibility and permissions. |
-| `MCP_AUTH_TOKEN` | No | MCP client -> HTTP `/mcp` | Requires `Authorization: Bearer <token>` on HTTP MCP requests when set. It is not sent to Trello and has no effect on `stdio`. |
+| `MCP_AUTH_TOKEN` | Non-loopback HTTP by default | MCP client -> HTTP `/mcp` | Requires `Authorization: Bearer <token>` on HTTP MCP requests when set. It is not sent to Trello and has no effect on `stdio`. |
 
 For `stdio`, the client commonly forwards the two Trello values into its child
 process environment. For HTTP, the long-running server owns the Trello values;

@@ -16,7 +16,8 @@ Use `stdio` for the shortest local path. Use Streamable HTTP when you already ru
 the server as a service. A cloud client cannot reach `127.0.0.1` on your laptop;
 give it a deliberately reachable HTTPS endpoint instead.
 
-For a local-only HTTP deployment, keep Docker bound to `127.0.0.1`. For a remote
+For local-only HTTP, keep direct Node bound to `127.0.0.1` or publish Docker
+only to host loopback. For a remote
 deployment, use HTTPS plus reverse-proxy authentication, IP restrictions, or an
 equivalent access-control layer. `MCP_AUTH_TOKEN` is a shared-secret check, not a
 replacement for transport security.
@@ -52,8 +53,11 @@ default local endpoint is:
 http://127.0.0.1:3000/mcp
 ```
 
-If the server's ignored `.env` sets `MCP_AUTH_TOKEN`, export the same value under
-a client-side name before launching the client:
+Both Compose files require `MCP_AUTH_TOKEN` by default because Docker forwards
+to a non-loopback container listener. Before upgrading a tokenless Compose HTTP
+server, set this server secret and configure the same bearer token in each client.
+For the clients below that read a token from the environment, supply the value
+under the client-side name before launch:
 
 ```bash
 export TRELLO_MCP_BEARER_TOKEN=replace-with-the-server-shared-secret
@@ -413,8 +417,8 @@ curl http://127.0.0.1:3000/readyz
   child process or use the exact `/mcp` path for HTTP, then restart or reload the
   client.
 - **HTTP returns `401 unauthorized`:** set the client bearer variable to the
-  exact value of the server's `MCP_AUTH_TOKEN`, or remove both settings for an
-  intentionally unauthenticated loopback-only deployment.
+  exact value of the server's `MCP_AUTH_TOKEN`, or remove both settings for a
+  direct Node deployment intentionally bound to loopback without a token.
 - **The server starts on an HTTP port during a stdio setup:** the client did not
   pass `TRANSPORT=stdio` to the child process.
 - **A desktop client cannot find `node`:** GUI apps often have a smaller `PATH`

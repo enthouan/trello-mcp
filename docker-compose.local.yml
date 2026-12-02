@@ -5,6 +5,7 @@
 ### Required
 # - TRELLO_API_KEY
 # - TRELLO_TOKEN
+# - MCP_AUTH_TOKEN (HTTP, unless an operator explicitly opts out below)
 
 ### Service-Specific
 # - TRELLO_MCP_HOST_BIND_IP:-127.0.0.1
@@ -12,7 +13,8 @@
 # - TRELLO_MCP_NETWORK:-trello-mcp_network
 # - TRANSPORT:-http
 # - LOG_LEVEL:-info
-# - MCP_AUTH_TOKEN:-
+# - MCP_ALLOWED_ORIGINS:-
+# - ALLOW_UNAUTHENTICATED_EXPOSURE:-false
 # - TRELLO_RATE_LIMIT_CAPACITY:-100
 # - TRELLO_RATE_LIMIT_REFILL_INTERVAL_MS:-10000
 # - TRELLO_RETRY_MAX_ATTEMPTS:-3
@@ -41,8 +43,13 @@ services:
       - TRELLO_API_KEY=${TRELLO_API_KEY:?Set TRELLO_API_KEY in .env}
       - TRELLO_TOKEN=${TRELLO_TOKEN:?Set TRELLO_TOKEN in .env}
       - TRANSPORT=${TRANSPORT:-http}
+      # Docker forwards to the container interface. Restrict the published host
+      # interface with TRELLO_MCP_HOST_BIND_IP and authenticate /mcp with a token.
+      - HOST=0.0.0.0
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - MCP_AUTH_TOKEN=${MCP_AUTH_TOKEN:-}
+      - MCP_ALLOWED_ORIGINS=${MCP_ALLOWED_ORIGINS:-}
+      - ALLOW_UNAUTHENTICATED_EXPOSURE=${ALLOW_UNAUTHENTICATED_EXPOSURE:-false}
       - TRELLO_RATE_LIMIT_CAPACITY=${TRELLO_RATE_LIMIT_CAPACITY:-100}
       - TRELLO_RATE_LIMIT_REFILL_INTERVAL_MS=${TRELLO_RATE_LIMIT_REFILL_INTERVAL_MS:-10000}
       - TRELLO_RETRY_MAX_ATTEMPTS=${TRELLO_RETRY_MAX_ATTEMPTS:-3}
@@ -51,4 +58,4 @@ services:
     networks:
       - trello-mcp_network
     restart: unless-stopped
-    # Inherit the image health check, which follows TRANSPORT and PORT.
+    # Inherit the image health check, which follows TRANSPORT, HOST and PORT.

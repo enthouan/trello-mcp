@@ -44,7 +44,7 @@ Start with the smallest deployment shape that fits where your MCP client runs. L
 </Steps>
 
 <Aside type="caution" title="Protect Streamable HTTP">
-  Keep Docker Compose published to `127.0.0.1` for same-machine use. If you deliberately make it reachable from a network, add `MCP_AUTH_TOKEN`, HTTPS, and suitable network access controls.
+  Keep Docker Compose published to `127.0.0.1` for same-machine use. Compose requires `MCP_AUTH_TOKEN` by default even for local clients. If you make it reachable from a network, use HTTPS and suitable network access controls.
 </Aside>
 
 <span id="install-and-distribution" class="legacy-anchor" aria-hidden="true"></span>

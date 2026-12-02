@@ -24,8 +24,8 @@ const guideHref = `${base}${method.href.replace(/^\//, "")}`;
     method.key === "docker" && (
       <p>
         The published image is <code>ghcr.io/enthouan/trello-mcp</code>. Compose publishes only to{" "}
-        <code>127.0.0.1</code> by default; configure <code>MCP_AUTH_TOKEN</code> whenever a client
-        should also present a separate server bearer token.
+        <code>127.0.0.1</code> by default. Set <code>MCP_AUTH_TOKEN</code> on the server and use
+        that same bearer token in your HTTP client.
       </p>
     )
   }
@@ -33,7 +33,8 @@ const guideHref = `${base}${method.href.replace(/^\//, "")}`;
     method.key === "http" && (
       <p>
         Connect to <code>http://127.0.0.1:3000/mcp</code>. The local Compose file builds the
-        checkout and keeps the host publication on loopback by default.
+        checkout and publishes to host loopback by default. Configure your HTTP client with
+        the same bearer token as the server's <code>MCP_AUTH_TOKEN</code>.
       </p>
     )
   }

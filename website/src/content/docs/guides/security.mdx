@@ -72,7 +72,11 @@ Do not treat redaction as permission to log sensitive payloads. The project avoi
 | Mode | Boundary | Credential location | Network considerations |
 | --- | --- | --- | --- |
 | `stdio` | The MCP client launches a local child process. The server does not open its HTTP listener. | Usually the MCP client configuration or the process environment. | Protect the local client configuration and shell environment. Logs go to stderr so stdout remains protocol-only. |
-| Streamable HTTP | The server exposes `/mcp` as a long-running HTTP service. | The server environment; clients may also need the optional MCP bearer token. | The Docker Compose default binds the published port to `127.0.0.1`. Any broader exposure needs intentional host binding, firewall rules, HTTPS, and suitable proxy or network access controls. |
+| Streamable HTTP | The server exposes `/mcp` as a long-running HTTP service. | Trello credentials stay on the server. Give HTTP clients the separate MCP bearer token. | The Docker Compose default binds the published port to `127.0.0.1`. Any broader exposure needs intentional host binding, firewall rules, HTTPS, and suitable proxy or network access controls. |
+
+Direct Node listens on `HOST=127.0.0.1` by default. A wider bind, including the `0.0.0.0` listener inside both Compose services, requires `MCP_AUTH_TOKEN` unless another layer controls access and the operator explicitly sets `ALLOW_UNAUTHENTICATED_EXPOSURE=true`.
+
+Every method at `/mcp` accepts native requests without an `Origin` header. A browser origin must be loopback or an exact origin in `MCP_ALLOWED_ORIGINS`. Other origins receive HTTP 403 before session handling.
 
 When `MCP_AUTH_TOKEN` is set, every HTTP request to `/mcp` must include `Authorization: Bearer <token>`. This shared secret protects the MCP endpoint only. It is not a Trello credential, does not add TLS, and does not replace reverse-proxy authentication or network controls. `/healthz` and `/readyz` remain unauthenticated for health checks.
 
@@ -110,7 +114,7 @@ When enabled, the client supplies a path on the server host or inside the contai
 - Use Trello credentials with no more visibility and permissions than the workflow needs.
 - Keep `.env` files and MCP client configurations out of source control.
 - Keep HTTP on loopback unless a broader network path is intentional and protected.
-- Set `MCP_AUTH_TOKEN` for HTTP clients that support bearer headers, in addition to HTTPS and network controls.
+- For Compose, set `MCP_AUTH_TOKEN` on the server and configure the matching bearer token in each HTTP client.
 - Leave local attachment uploads disabled unless they are required.
 - Review client, proxy, host, log, volume, and backup retention before using private Trello data.
 - Rotate or revoke exposed Trello credentials, and replace an exposed MCP bearer token immediately.

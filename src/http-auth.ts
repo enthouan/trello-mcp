@@ -2,14 +2,24 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Config } from "./config.js";
 import { writeJson } from "./health.js";
+import { isAllowedHttpOrigin } from "./http-host.js";
 
-type HttpAuthConfig = Pick<Config, "MCP_AUTH_TOKEN">;
+type HttpAuthConfig = Pick<Config, "MCP_AUTH_TOKEN" | "MCP_ALLOWED_ORIGINS">;
 
 export function authorizeHttpMcpRequest(
   config: HttpAuthConfig,
   req: IncomingMessage,
   res: ServerResponse,
 ): boolean {
+  const origin = req.headers.origin;
+  if (
+    origin !== undefined &&
+    !isAllowedHttpOrigin(origin, config.MCP_ALLOWED_ORIGINS)
+  ) {
+    writeJson(res, 403, { error: "forbidden origin" });
+    return false;
+  }
+
   if (!config.MCP_AUTH_TOKEN) {
     return true;
   }

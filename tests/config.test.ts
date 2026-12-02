@@ -7,6 +7,99 @@ const baseEnv = {
 };
 
 describe("loadConfig", () => {
+  it("defaults HTTP to loopback with the exposure override disabled", () => {
+    expect(loadConfig(baseEnv)).toMatchObject({
+      TRANSPORT: "http",
+      HOST: "127.0.0.1",
+      MCP_ALLOWED_ORIGINS: [],
+      ALLOW_UNAUTHENTICATED_EXPOSURE: false,
+    });
+  });
+
+  it.each([
+    ["localhost", "localhost"],
+    ["127.7.8.9", "127.7.8.9"],
+    ["::1", "::1"],
+    ["[::1]", "::1"],
+    ["0:0:0:0:0:0:0:1", "::1"],
+  ])("permits a tokenless loopback bind on %s", (host, expectedHost) => {
+    expect(loadConfig({ ...baseEnv, HOST: host }).HOST).toBe(expectedHost);
+  });
+
+  it.each([
+    "0.0.0.0",
+    "::",
+    "[::]",
+    "192.0.2.1",
+    "127.0.0.1.example",
+    "127.0.0.999",
+  ])("requires a nonempty token for HTTP on %s", (host) => {
+    expect(() =>
+      loadConfig({ ...baseEnv, HOST: host, MCP_AUTH_TOKEN: "  " }),
+    ).toThrow(
+      /MCP_AUTH_TOKEN.*HOST=127\.0\.0\.1.*ALLOW_UNAUTHENTICATED_EXPOSURE=true/,
+    );
+    expect(
+      loadConfig({ ...baseEnv, HOST: host, MCP_AUTH_TOKEN: "test-secret" })
+        .MCP_AUTH_TOKEN,
+    ).toBe("test-secret");
+  });
+
+  it("allows an explicit tokenless exposure override", () => {
+    expect(
+      loadConfig({
+        ...baseEnv,
+        HOST: "::",
+        ALLOW_UNAUTHENTICATED_EXPOSURE: "true",
+      }),
+    ).toMatchObject({ HOST: "::", ALLOW_UNAUTHENTICATED_EXPOSURE: true });
+    for (const flag of ["false", "yes", "1"]) {
+      expect(() =>
+        loadConfig({
+          ...baseEnv,
+          HOST: "::",
+          ALLOW_UNAUTHENTICATED_EXPOSURE: flag,
+        }),
+      ).toThrow();
+    }
+  });
+
+  it("exempts stdio from the HTTP exposure guard", () => {
+    expect(
+      loadConfig({ ...baseEnv, HOST: "0.0.0.0", TRANSPORT: "stdio" }).TRANSPORT,
+    ).toBe("stdio");
+  });
+
+  it("parses comma-separated browser origins", () => {
+    expect(
+      loadConfig({
+        ...baseEnv,
+        MCP_ALLOWED_ORIGINS:
+          " https://app.example , ,http://second.example:8080, chrome-extension://abcdefghijklmnopabcdefghijklmnop ",
+      }).MCP_ALLOWED_ORIGINS,
+    ).toEqual([
+      "https://app.example",
+      "http://second.example:8080",
+      "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+    ]);
+  });
+
+  it.each([
+    "null",
+    "*",
+    "https://*.example",
+    "https://app.example/page",
+    "https://user@app.example",
+    "chrome-extension://*/",
+    "chrome-extension://user@extension",
+    "chrome-extension://extension/page",
+    "file:///tmp",
+  ])("rejects invalid configured origin %s", (origin) => {
+    expect(() =>
+      loadConfig({ ...baseEnv, MCP_ALLOWED_ORIGINS: origin }),
+    ).toThrow(/exact browser origin/);
+  });
+
   it("loads default rate-limit and retry settings", () => {
     expect(loadConfig(baseEnv)).toEqual(
       expect.objectContaining({

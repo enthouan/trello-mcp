@@ -23,6 +23,6 @@ COPY --from=builder --chown=node:node /app/dist ./dist
 USER node
 EXPOSE 3000
 # Stdio health is process liveness; its client performs protocol checks. HTTP
-# deployments probe their configured port. Neither path contacts Trello.
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["node", "-e", "if (process.env.TRANSPORT !== 'stdio') { fetch('http://127.0.0.1:' + (process.env.PORT || '3000') + '/healthz').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1)); }"]
+# deployments probe their configured host and port. Neither path contacts Trello.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD ["node", "dist/healthcheck.js"]
 CMD ["node", "dist/index.js"]
