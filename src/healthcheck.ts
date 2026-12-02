@@ -1,6 +1,6 @@
 import { get } from "node:http";
 import { pathToFileURL } from "node:url";
-import { TransportConfigSchema } from "./config.js";
+import { TransportConfigSchema } from "./transport-config.js";
 
 export async function checkContainerHealth(
   env: NodeJS.ProcessEnv = process.env,

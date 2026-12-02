@@ -66,7 +66,21 @@ initializes MCP, or lists tools. After connecting through an MCP client, run the
 read-only `auth_whoami` tool to confirm the expected Trello member, then
 `auth_token_info` to inspect the token owner, expiration, and permissions.
 
+On a reduced catalog, choose a read-only tool available to that instance.
 See [Troubleshooting](troubleshooting.md) when one of those boundaries fails.
+
+## Change which tools clients can use
+
+Set `TRELLO_ENABLED_TOOLS` or `TRELLO_DISABLED_TOOLS` in the server's
+environment. For example, `TRELLO_DISABLED_TOOLS=card_delete` removes
+permanent card deletion from discovery and direct calls. Check the names
+against the built-in catalog before restarting the server.
+
+For Compose, update the private `.env` or shell environment and run
+`docker compose up -d --wait --wait-timeout 120` to recreate the service.
+For stdio, relaunch the server through the client. Reconnect HTTP clients to
+start fresh sessions, then run `tools/list` to verify the names. Keep separate
+server processes or containers when workflows require different selections.
 
 ## Upgrade the published image
 

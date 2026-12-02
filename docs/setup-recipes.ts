@@ -46,7 +46,7 @@ export const VERIFY_PROMPT =
   "Which Trello account is connected? Use auth_whoami and do not change anything.";
 
 export const VERIFY_EXPECTED =
-  "Review the proposed call and approve only auth_whoami. It has no required inputs, is read-only, and returns the authenticated Trello member without changing Trello. That account metadata still passes through the MCP client and its configured model.";
+  "If your server lists auth_whoami, review the proposed call and approve only that tool. It has no required inputs, is read-only, and returns the authenticated Trello member without changing Trello. That account metadata still passes through the MCP client and its configured model.";
 
 export const VERIFY_EXAMPLE = `{
   "id": "member-id",
