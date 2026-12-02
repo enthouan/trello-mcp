@@ -1201,6 +1201,16 @@ describe("release workflow safety", () => {
     const image = workflow.jobs.image;
     const registry = workflow.jobs.registry;
     const policy = workflow.jobs["release-policy"];
+    expect(policy.needs).toBe("release-notes");
+    expect(workflow.jobs["release-notes"]).toMatchObject({
+      uses: "./.github/workflows/release-notes.yml",
+      permissions: { contents: "read", "pull-requests": "read" },
+      with: {
+        release: expression(
+          "github.ref_type == 'tag' && github.ref_name || ''",
+        ),
+      },
+    });
     expect(policy.permissions).toEqual({ contents: "read" });
     expect(image.needs).toBe("release-policy");
     expect(registry.needs).toBe("image");

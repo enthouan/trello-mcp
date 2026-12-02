@@ -9,6 +9,14 @@ permissions:
   contents: read
 
 jobs:
+  release-notes:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/release-notes.yml
+    with:
+      base: ${{ github.event.pull_request.base.sha || github.event.before }}
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -58,7 +66,7 @@ jobs:
 
   check:
     if: always()
-    needs: [test, website]
+    needs: [test, website, release-notes]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -66,9 +74,11 @@ jobs:
         env:
           TEST_RESULT: ${{ needs.test.result }}
           WEBSITE_RESULT: ${{ needs.website.result }}
+          NOTES_RESULT: ${{ needs.release-notes.result }}
         run: |
           test "$TEST_RESULT" = success
           test "$WEBSITE_RESULT" = success
+          test "$NOTES_RESULT" = success
 
   docker:
     if: github.event_name == 'pull_request'
