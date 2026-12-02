@@ -5,14 +5,14 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   freshReleases,
-  planMirrorTag,
-  publishMirrorTag,
+  planTag,
+  publishTag,
   selectedRelease,
-} from "../scripts/lib/docker-hub-mirror.js";
+} from "../scripts/lib/dockerhub-policy.js";
 import {
-  type MirrorIdentity,
   MissingContent,
-} from "../scripts/lib/mirror-registry.js";
+  type ReleaseImageIdentity,
+} from "../scripts/lib/dockerhub-registry.js";
 
 const repo = "enthouan/trello-mcp";
 const upstream = `https://github.com/${repo}.git`;
@@ -47,7 +47,7 @@ const recovery = {
   EXPECTED_TAG_OBJECT: "",
   GITHUB_EVENT_NAME: "workflow_dispatch",
   GITHUB_REF: "refs/heads/main",
-  GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/docker-hub-mirror.yml@refs/heads/main`,
+  GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/dockerhub.yml@refs/heads/main`,
   GITHUB_SHA: newer.revision,
 };
 const schema = JSON.parse(
@@ -92,7 +92,7 @@ function mockGit(head: string) {
   });
 }
 
-describe("mirror release selection", () => {
+describe("Docker Hub release selection", () => {
   it("consumes the verified digest and commit only on the canonical stable release workflow", () => {
     const git = mockGit(revision);
     expect(selectedRelease(releaseEnv, git, schema)).toMatchObject({
@@ -153,13 +153,17 @@ describe("mirror release selection", () => {
         schema,
       ),
     ).toThrow();
-    expect(() =>
-      selectedRelease(
-        { ...recovery, GITHUB_WORKFLOW_REF: releaseEnv.GITHUB_WORKFLOW_REF },
-        git,
-        schema,
-      ),
-    ).toThrow();
+    for (const workflowRef of [
+      releaseEnv.GITHUB_WORKFLOW_REF,
+      `${repo}/.github/workflows/dockerhub-recovery.yml@refs/heads/main`,
+    ])
+      expect(() =>
+        selectedRelease(
+          { ...recovery, GITHUB_WORKFLOW_REF: workflowRef },
+          git,
+          schema,
+        ),
+      ).toThrow(/reviewed workflow from main/);
     expect(() =>
       selectedRelease(recovery, mockGit(older.revision), schema),
     ).toThrow();
@@ -203,7 +207,7 @@ describe("mirror release selection", () => {
   it("refreshes protected main and private annotated tag refs including deletions and retags", {
     timeout: 30_000,
   }, () => {
-    const dir = mkdtempSync(join(tmpdir(), "trello-mirror-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "trello-dockerhub-git-"));
     const remote = join(dir, "upstream");
     const clone = join(dir, "checkout");
     const run = (cwd: string, args: string[]) =>
@@ -331,7 +335,7 @@ function fixture() {
   const deps = {
     releases: vi.fn(() => releases),
     tagDigest: vi.fn(async (tag: string) => tags.get(tag) ?? null),
-    identity: vi.fn(async (hash: string): Promise<MirrorIdentity> => {
+    identity: vi.fn(async (hash: string): Promise<ReleaseImageIdentity> => {
       const known = [selected, older, newer].find(
         (image) => image.digest === hash,
       );
@@ -357,12 +361,12 @@ function fixture() {
 describe("Docker Hub publication policy", () => {
   it("copies an absent exact tag once, then anonymously verifies and reuses it", async () => {
     const { deps, copy, writer } = fixture();
-    expect((await planMirrorTag(version, selected, deps)).action).toBe("copy");
+    expect((await planTag(version, selected, deps)).action).toBe("copy");
     await expect(
-      publishMirrorTag(version, selected, deps, writer),
+      publishTag(version, selected, deps, writer),
     ).resolves.toContain("copied and verified");
     await expect(
-      publishMirrorTag(version, selected, deps, writer),
+      publishTag(version, selected, deps, writer),
     ).resolves.toContain("reused");
     expect(copy).toHaveBeenCalledTimes(1);
     expect(deps.verify).toHaveBeenCalledTimes(2);
@@ -373,7 +377,7 @@ describe("Docker Hub publication policy", () => {
     tags.set(version, digest);
     deps.verify.mockRejectedValueOnce(new MissingContent("child missing"));
     await expect(
-      publishMirrorTag(version, selected, deps, writer),
+      publishTag(version, selected, deps, writer),
     ).resolves.toContain(digest);
     expect(deps.identity).not.toHaveBeenCalled();
     expect(copy).toHaveBeenCalledOnce();
@@ -384,14 +388,14 @@ describe("Docker Hub publication policy", () => {
       "rate limit",
     ]) {
       deps.verify.mockRejectedValueOnce(new Error(error));
-      await expect(
-        publishMirrorTag(version, selected, deps, writer),
-      ).rejects.toThrow(error);
+      await expect(publishTag(version, selected, deps, writer)).rejects.toThrow(
+        error,
+      );
     }
     tags.set(version, older.digest);
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/Immutable conflict/);
+    await expect(publishTag(version, selected, deps, writer)).rejects.toThrow(
+      /Immutable conflict/,
+    );
     expect(copy).toHaveBeenCalledOnce();
   });
 
@@ -400,16 +404,14 @@ describe("Docker Hub publication policy", () => {
     tags.set(version, digest);
     tags.set("latest", digest);
     deps.verify.mockRejectedValueOnce(new MissingContent("layer missing"));
-    expect((await planMirrorTag("latest", selected, deps)).action).toBe(
-      "repair",
+    expect((await planTag("latest", selected, deps)).action).toBe("repair");
+    deps.verify.mockRejectedValueOnce(new MissingContent("layer missing"));
+    await expect(publishTag("latest", selected, deps, writer)).rejects.toThrow(
+      /exact image graph/,
     );
     deps.verify.mockRejectedValueOnce(new MissingContent("layer missing"));
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/exact image graph/);
-    deps.verify.mockRejectedValueOnce(new MissingContent("layer missing"));
-    await publishMirrorTag(version, selected, deps, writer);
-    await publishMirrorTag("latest", selected, deps, writer);
+    await publishTag(version, selected, deps, writer);
+    await publishTag("latest", selected, deps, writer);
     expect(copy.mock.calls).toEqual([[version]]);
   });
 
@@ -423,23 +425,23 @@ describe("Docker Hub publication policy", () => {
       new MissingContent("replica still missing layer"),
     );
     await expect(
-      publishMirrorTag(version, selected, deps, writer),
+      publishTag(version, selected, deps, writer),
     ).resolves.toContain("uncertain copy response");
     expect(copy).toHaveBeenCalledOnce();
     tags.clear();
     copy.mockResolvedValueOnce(false);
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/remains unconfirmed/);
+    await expect(publishTag(version, selected, deps, writer)).rejects.toThrow(
+      /remains unconfirmed/,
+    );
     expect(copy).toHaveBeenCalledTimes(2);
     expect(deps.sleep).toHaveBeenCalledTimes(5);
     copy.mockImplementationOnce(async (tag) => {
       tags.set(tag, older.digest);
       return false;
     });
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/Conflicting Docker Hub read-back/);
+    await expect(publishTag(version, selected, deps, writer)).rejects.toThrow(
+      /Conflicting Docker Hub read-back/,
+    );
     expect(copy).toHaveBeenCalledTimes(3);
   });
 
@@ -449,20 +451,20 @@ describe("Docker Hub publication policy", () => {
       deps.releases
         .mockReturnValueOnce(new Map([[version, revision]]))
         .mockReturnValueOnce(tags);
-      await expect(
-        publishMirrorTag(version, selected, deps, writer),
-      ).rejects.toThrow(/moved/);
+      await expect(publishTag(version, selected, deps, writer)).rejects.toThrow(
+        /moved/,
+      );
     }
     deps.tagDigest
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(older.digest);
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/Destination changed/);
+    await expect(publishTag(version, selected, deps, writer)).rejects.toThrow(
+      /Destination changed/,
+    );
     deps.tagDigest.mockRejectedValueOnce(new Error("public read denied"));
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/denied/);
+    await expect(publishTag(version, selected, deps, writer)).rejects.toThrow(
+      /denied/,
+    );
     expect(copy).not.toHaveBeenCalled();
   });
 
@@ -470,22 +472,22 @@ describe("Docker Hub publication policy", () => {
     const { tags, deps, copy, writer } = fixture();
     tags.set("latest", older.digest);
     tags.set(older.version, older.digest);
-    expect((await planMirrorTag("latest", selected, deps)).action).toBe("copy");
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/Exact Docker Hub tag/);
+    expect((await planTag("latest", selected, deps)).action).toBe("copy");
+    await expect(publishTag("latest", selected, deps, writer)).rejects.toThrow(
+      /Exact Docker Hub tag/,
+    );
     tags.set(version, digest);
     await expect(
-      publishMirrorTag("latest", selected, deps, writer),
+      publishTag("latest", selected, deps, writer),
     ).resolves.toContain(digest);
     expect(copy).toHaveBeenCalledOnce();
     await expect(
-      publishMirrorTag("latest", selected, deps, writer),
+      publishTag("latest", selected, deps, writer),
     ).resolves.toContain("reused");
     tags.delete(version);
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/Exact Docker Hub tag/);
+    await expect(publishTag("latest", selected, deps, writer)).rejects.toThrow(
+      /Exact Docker Hub tag/,
+    );
     expect(copy).toHaveBeenCalledOnce();
   });
 
@@ -496,13 +498,13 @@ describe("Docker Hub publication policy", () => {
       releases.set(newer.version, newer.revision);
     });
     await expect(
-      publishMirrorTag("latest", selected, deps, writer),
+      publishTag("latest", selected, deps, writer),
     ).resolves.toContain("owns latest");
     tags.set("latest", newer.digest);
     tags.set(newer.version, newer.digest);
     releases.delete(newer.version);
     await expect(
-      publishMirrorTag("latest", selected, deps, writer),
+      publishTag("latest", selected, deps, writer),
     ).resolves.toContain("already identifies newer");
     expect(copy).not.toHaveBeenCalled();
   });
@@ -512,14 +514,14 @@ describe("Docker Hub publication policy", () => {
     tags.set(version, digest);
     tags.set("latest", older.digest);
     releases.set(newer.version, newer.revision);
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/differs from its exact/);
+    await expect(publishTag("latest", selected, deps, writer)).rejects.toThrow(
+      /differs from its exact/,
+    );
     tags.set(older.version, older.digest);
     releases.set(older.version, newer.revision);
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/conflicting Git/);
+    await expect(publishTag("latest", selected, deps, writer)).rejects.toThrow(
+      /conflicting Git/,
+    );
     expect(copy).not.toHaveBeenCalled();
   });
 });

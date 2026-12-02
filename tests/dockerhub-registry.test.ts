@@ -1,16 +1,16 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
-  ownershipLabel,
-  repository,
-  serverName,
-} from "../scripts/lib/mcp-registry.js";
-import {
   MissingContent,
   PublicRegistry,
   requirePublicHub,
   TransientRead,
-} from "../scripts/lib/mirror-registry.js";
+} from "../scripts/lib/dockerhub-registry.js";
+import {
+  ownershipLabel,
+  repository,
+  serverName,
+} from "../scripts/lib/mcp-registry.js";
 
 const version = "1.0.5";
 const revision = "a".repeat(40);
@@ -209,7 +209,7 @@ function graph(
   };
 }
 
-describe("anonymous mirror content verification", () => {
+describe("anonymous registry content verification", () => {
   it.each(["ghcr.io", "docker.io"] as const)(
     "reads the entire original graph by raw digest and size on %s",
     async (host) => {

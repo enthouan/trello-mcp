@@ -27,7 +27,7 @@ The complete project documentation is available at [trello-mcp.com](https://trel
 - [Operate a running deployment](https://trello-mcp.com/guides/operations/)
 - [Troubleshoot an installation](https://trello-mcp.com/guides/troubleshooting/)
 - [Official MCP Registry installation, releases, and recovery](docs/mcp-registry.md)
-- [Docker Hub stable release mirror, setup, and recovery](docs/docker-hub-mirror.md)
+- [Docker Hub publishing, setup, and recovery](docs/dockerhub.md)
 - [Glama listing](https://glama.ai/mcp/servers/enthouan/trello-mcp) ([validation status](docs/glama-readiness.md#acceptance-checklist))
 
 ## Features
@@ -157,7 +157,7 @@ For repeatable deployments, select a release and pin its verified index digest.
 See [image trust and read-only verification](docs/mcp-registry.md#image-trust-and-verification)
 for SBOM/provenance inspection, the GHCR signing policy, and the separate
 Docker-built catalog path. Metadata integrity checks do not authenticate a
-publisher. Published Docker image tags use these conventions:
+publisher. The table lists GHCR tags.
 
 | Tag | Use case |
 | --- | --- |
@@ -165,6 +165,10 @@ publisher. Published Docker image tags use these conventions:
 | `X.Y` | Follows the newest patch release in a minor line, moving to the image built from the latest matching `vX.Y.Z` tag. |
 | `X.Y.Z` | Identifies an exact release, preserved by project policy. Pin its verified digest for immutable bytes. |
 | `sha-<commit>` | Identifies a commit build; a stable release can repair this alias to its verified release digest. |
+
+Stable releases are also available on [Docker Hub](https://hub.docker.com/r/enthouan/trello-mcp)
+as `docker.io/enthouan/trello-mcp:X.Y.Z`. An exact version published to both registries
+has the same image digest. Docker Hub's `latest` follows the newest eligible stable release.
 
 You can also run the published image directly without Compose:
 

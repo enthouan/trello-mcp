@@ -6,20 +6,20 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   freshReleases,
-  planMirrorTag,
-  publishMirrorTag,
+  planTag,
+  publishTag,
   selectedRelease,
-} from "./lib/docker-hub-mirror.js";
+} from "./lib/dockerhub-policy.js";
+import {
+  PublicRegistry,
+  type ReleaseImageIdentity,
+  requirePublicHub,
+} from "./lib/dockerhub-registry.js";
 import {
   imageName,
   imageVerificationInput,
   repository,
 } from "./lib/mcp-registry.js";
-import {
-  type MirrorIdentity,
-  PublicRegistry,
-  requirePublicHub,
-} from "./lib/mirror-registry.js";
 import { discoverReleaseImage } from "./lib/release-discovery.js";
 import schema from "./schemas/mcp-server-2025-12-11.schema.json" with {
   type: "json",
@@ -62,7 +62,7 @@ const regctl: Run = (file, args, env, input, captureOutput = false) => {
 // Only the login process receives the token on stdin. Neither git, regctl nor
 // the offline container inherits the publisher environment.
 export async function copyImage(
-  identity: MirrorIdentity,
+  identity: ReleaseImageIdentity,
   tag: string,
   env: NodeJS.ProcessEnv,
   guard: () => Promise<void>,
@@ -72,16 +72,16 @@ export async function copyImage(
   assert(tag === version || tag === "latest", "Unexpected Docker Hub tag");
   assert(
     env.DOCKERHUB_CONFIRMED_REPOSITORY === destination,
-    "Confirm the public Docker Hub repository in the mirror environment",
+    `Set DOCKERHUB_CONFIRMED_REPOSITORY to ${destination} in the dockerhub environment`,
   );
   assert(
     env.DOCKERHUB_USERNAME === "enthouan" &&
       env.DOCKERHUB_TOKEN &&
-      env.MIRROR_TEMP,
-    "Configure the mirror publisher and pinned regctl",
+      env.DOCKERHUB_TEMP,
+    "Configure the Docker Hub publisher and pinned regctl",
   );
-  const file = join(env.MIRROR_TEMP, "regctl");
-  const directory = mkdtempSync(join(env.MIRROR_TEMP, "auth-"));
+  const file = join(env.DOCKERHUB_TEMP, "regctl");
+  const directory = mkdtempSync(join(env.DOCKERHUB_TEMP, "auth-"));
   const isolated = {
     PATH: env.PATH,
     HOME: directory,
@@ -171,13 +171,13 @@ function report(line: string) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n\n`);
 }
 
-async function mirror(mode: string | undefined) {
+async function main(mode: string | undefined) {
   assert(
     mode === "preview" ||
       mode === "discover" ||
       mode === "exact" ||
       mode === "latest",
-    "Invalid mirror operation",
+    "Invalid Docker Hub operation",
   );
   const selected = selectedRelease(process.env, git, schema, mode);
   const { version, revision, digest } = selected;
@@ -230,7 +230,7 @@ async function mirror(mode: string | undefined) {
   };
   if (mode === "preview") {
     for (const tag of [version, "latest"]) {
-      const plan = await planMirrorTag(tag, identity, deps);
+      const plan = await planTag(tag, identity, deps);
       report(
         `${destination}:${tag} — ${plan.action} (${plan.detail}). Current digest: ${plan.previous ?? "absent"}.`,
       );
@@ -243,7 +243,7 @@ async function mirror(mode: string | undefined) {
     return;
   }
   report(
-    await publishMirrorTag(
+    await publishTag(
       mode === "exact" ? version : "latest",
       identity,
       deps,
@@ -254,10 +254,10 @@ async function mirror(mode: string | undefined) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   try {
-    await mirror(process.argv[2]);
+    await main(process.argv[2]);
   } catch (error) {
     console.error(
-      "Docker Hub mirror failed.",
+      "Docker Hub workflow failed.",
       error instanceof Error ? error.message : "Unknown error",
     );
     process.exitCode = 1;
