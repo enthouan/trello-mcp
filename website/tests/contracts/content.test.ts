@@ -487,9 +487,11 @@ describe("homepage and reference content", () => {
       "https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/",
     );
     expect(
-      configuration.source.match(/TRELLO_MCP_IMAGE_TAG=1\.0\.0/g),
+      configuration.source.match(/TRELLO_MCP_IMAGE_TAG=X\.Y\.Z/g),
     ).toHaveLength(2);
-    expect(configuration.source).not.toContain("TRELLO_MCP_IMAGE_TAG=0.9.0");
+    expect(routeText(configuration)).toContain(
+      "an exact published release that includes these HTTP defaults",
+    );
 
     for (const marker of [
       "TRELLO_API_KEY",
