@@ -20,9 +20,10 @@ For the supported settings and defaults, see the
 2. **Confirm the selected transport.** A client-owned child process needs
    `TRANSPORT=stdio`. A long-running service needs `TRANSPORT=http` and an
    endpoint ending in `/mcp`.
-3. **Restart after configuration changes.** The server reads its environment at
-   startup. Restart the process or container, then reload or restart the MCP
-   client as described in [Set up your MCP client](client-setup.md).
+3. **Apply configuration changes.** Restart a direct Node process. For Compose,
+   rerun `docker compose up -d` with the same Compose file to recreate the
+   service with its updated environment. Reconnect the MCP client as described
+   in [Set up your MCP client](client-setup.md).
 4. **Test the narrowest safe operation.** For HTTP, check `/healthz` and
    `/readyz`. In the MCP client, confirm tool discovery before calling the
    read-only `auth_whoami` or `auth_token_info` tool. Do not create Trello data
@@ -172,11 +173,19 @@ Authorization: Bearer replace-with-the-server-shared-secret
 Configure the client using the exact value set on the server. Do not send the
 Trello token in this header: `MCP_AUTH_TOKEN` protects the MCP endpoint and is
 separate from `TRELLO_TOKEN`. If bearer checking is intentionally disabled for
-a loopback-only deployment, remove the setting on the server and the matching
+a direct Node deployment bound only to loopback, remove the setting on the server and the matching
 client header, then restart both sides.
 
 Use HTTPS plus an appropriate network boundary whenever the endpoint is
 reachable beyond loopback. A shared bearer secret does not encrypt traffic.
+
+### A browser client gets HTTP 403 on `/mcp`
+
+Add the browser client's exact origin (e.g. `https://client.example.com:8443`)
+to `MCP_ALLOWED_ORIGINS`. Restart a direct Node server or recreate the service
+with `docker compose up -d` using the same Compose file. Loopback browser origins are
+allowed by default. A request with a disallowed origin is rejected even when it
+includes a valid token or session ID.
 
 ### The server reports that `Mcp-Session-Id` is required
 
@@ -210,10 +219,16 @@ container restarts. Disconnect and reconnect the MCP client so it sends a new
 
 ### The service does not start
 
-Create the ignored environment file and set the two required credentials:
+For a new installation, create the ignored environment file and set the Trello
+credentials and a separate random `MCP_AUTH_TOKEN`. Configure the same bearer
+token in each HTTP client. If an existing installation stopped starting after
+an upgrade, add the token to its existing configuration and recreate the
+container. The bind guard checks the `0.0.0.0` container listener even when
+Docker publishes to host loopback.
 
 ```bash
 cp .env.example .env
+# Edit .env to set TRELLO_API_KEY, TRELLO_TOKEN and MCP_AUTH_TOKEN.
 docker compose up -d
 docker compose ps
 docker compose logs --tail=100 trello-mcp
@@ -269,7 +284,7 @@ This is a tool-call error from Trello, not the optional HTTP MCP bearer check.
   whitespace.
 - Confirm the token was authorized from the same Trello app/API key that is
   configured as `TRELLO_API_KEY`.
-- Restart the process or container after replacing either value.
+- Restart the direct process or recreate the Compose service after replacing either value.
 - If the token was revoked, expired, exposed, or belongs to the wrong member,
   replace it using [Trello API key](trello-api-key.md).
 - Once authentication works, call the read-only `auth_whoami` and

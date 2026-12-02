@@ -24,7 +24,7 @@ async function closeServers(): Promise<void> {
   );
 }
 
-async function startAuthServer(config: TestAuthConfig): Promise<{
+async function startAuthServer(config: Partial<TestAuthConfig>): Promise<{
   bodyReadCount: () => number;
   url: string;
 }> {
@@ -38,7 +38,9 @@ async function startAuthServer(config: TestAuthConfig): Promise<{
     if (rejectNonMcpPath(req, res)) {
       return;
     }
-    if (!authorizeHttpMcpRequest(config, req, res)) {
+    if (
+      !authorizeHttpMcpRequest({ MCP_ALLOWED_ORIGINS: [], ...config }, req, res)
+    ) {
       return;
     }
 
@@ -181,6 +183,49 @@ describe("HTTP MCP bearer auth", () => {
       expect(end).toHaveBeenCalledWith('{"error":"not found"}');
     },
   );
+});
+
+describe("HTTP MCP browser origins", () => {
+  const extension = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+  const allowedOrigins = ["https://client.example:8443", extension];
+  it.each([
+    "http://localhost:6274",
+    "https://127.1.2.3",
+    "http://[::1]:3000",
+    "https://client.example:8443",
+    extension,
+  ])("allows %s", async (origin) => {
+    const server = await startAuthServer({
+      MCP_ALLOWED_ORIGINS: allowedOrigins,
+    });
+    const response = await fetch(`${server.url}/mcp`, { headers: { origin } });
+    expect(response.status).toBe(200);
+  });
+
+  it.each([
+    "https://client.example",
+    "http://client.example:8443",
+    "https://localhost.example",
+    "http://localhost:80/private",
+    "http://outside.example@localhost",
+    "http://localhost, https://client.example:8443",
+    "file://localhost",
+    "chrome-extension://localhost",
+    "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba",
+    "null",
+    "",
+  ])("rejects %j before reading the body", async (origin) => {
+    const server = await startAuthServer({
+      MCP_ALLOWED_ORIGINS: allowedOrigins,
+    });
+    const response = await fetch(`${server.url}/mcp`, {
+      method: "POST",
+      headers: { origin },
+      body: "{}",
+    });
+    expect(response.status).toBe(403);
+    expect(server.bodyReadCount()).toBe(0);
+  });
 });
 
 describe("bearer token helpers", () => {

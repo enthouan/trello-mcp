@@ -7,7 +7,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 import InstallMethod from "../../../components/InstallMethod.astro";
 import VerifySetup from "../../../components/VerifySetup.astro";
 
-Streamable HTTP exposes the MCP endpoint at `/mcp`, plus process checks at `GET /healthz` and `GET /readyz`. For a same-machine source build, the local Compose file is the documented path because Docker publishes the host port to loopback by default.
+Streamable HTTP exposes the MCP endpoint at `/mcp`, plus process checks at `GET /healthz` and `GET /readyz`. For a same-machine source build, the recipe below uses Docker Compose. Direct Node and Compose both default to same-machine access.
 
 <InstallMethod method="http" />
 
@@ -21,7 +21,7 @@ Streamable HTTP exposes the MCP endpoint at `/mcp`, plus process checks at `GET 
 
 3. **Register the MCP endpoint.** Point a Streamable HTTP client at `http://127.0.0.1:3000/mcp`.
 
-4. **Add authorization when configured.** Send `Authorization: Bearer <token>` on every MCP request whenever the server sets `MCP_AUTH_TOKEN`.
+4. **Configure the client bearer token.** Set the client to send `Authorization: Bearer <token>` with the same `MCP_AUTH_TOKEN` set on the Compose service.
 
 </Steps>
 
@@ -31,7 +31,7 @@ Streamable HTTP exposes the MCP endpoint at `/mcp`, plus process checks at `GET 
 git clone https://github.com/enthouan/trello-mcp.git
 Set-Location trello-mcp
 Copy-Item .env.example .env
-# Set TRELLO_API_KEY and TRELLO_TOKEN in .env
+# Set TRELLO_API_KEY, TRELLO_TOKEN and a separate random MCP_AUTH_TOKEN in .env
 notepad .env
 if (-not (Select-String -Path .env -Pattern '^TRELLO_API_KEY=(?!replace-me$).+$' -Quiet)) {
   throw 'Set TRELLO_API_KEY to a non-placeholder value in .env before starting.'
@@ -44,9 +44,17 @@ Invoke-RestMethod http://127.0.0.1:3000/healthz
 Invoke-RestMethod http://127.0.0.1:3000/readyz
 ```
 
-<Aside type="danger" title="Direct Node.js HTTP is not loopback-constrained">
-  The current Node.js server starts with a port but no configurable host, so a direct `TRANSPORT=http` process is not guaranteed to listen only on loopback. Do not copy a `HOST=127.0.0.1` setting from another project; trello-mcp does not implement that option. Use the loopback-published Compose path for local-only access. For deliberate LAN or public access, require `MCP_AUTH_TOKEN`, restrict the network or firewall, and terminate TLS at a reverse proxy.
+## Run Node directly
+
+After building the server, run `node --env-file=.env dist/index.js` with `TRANSPORT=http`. The default listener is `127.0.0.1:3000`. Set `HOST=::1` for IPv6 loopback. For a LAN interface, configure both `HOST` and `MCP_AUTH_TOKEN` and terminate TLS at a reverse proxy.
+
+<Aside type="caution" title="Wider HTTP binds require authentication">
+  The server refuses to open a non-loopback listener without a token. Only set `ALLOW_UNAUTHENTICATED_EXPOSURE=true` if another layer controls access. The server still enforces a configured bearer token.
 </Aside>
+
+Native clients can omit `Origin`. Browsers on loopback are allowed. For other browser clients, add their exact origins to `MCP_ALLOWED_ORIGINS`, for example `https://client.example.com`. A disallowed origin returns HTTP 403 on any `/mcp` method.
+
+For a web app, serve the app and `/mcp` through a same-origin reverse proxy, or configure the proxy to handle CORS preflights and return CORS headers for the trusted web origin.
 
 ## What each endpoint proves
 

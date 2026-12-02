@@ -4,8 +4,8 @@ description: "Every trello-mcp runtime and Compose setting, its default, and the
 ---
 
 `trello-mcp` reads its runtime configuration from environment variables. Two
-Trello credentials are always required; transport, listener, authentication,
-attachment, rate-limit, retry, and logging settings are optional.
+Trello credentials are always required. HTTP also requires a separate client
+bearer token when the listener binds beyond loopback, including in Compose.
 
 The application itself reads `process.env` and does not automatically load a
 `.env` file. Docker Compose does read the repository's `.env` file for Compose
@@ -26,7 +26,8 @@ The checked-in Compose files are designed for Streamable HTTP. Running them
 with `TRANSPORT=stdio` leaves no MCP client attached, so let the MCP client
 launch a direct child process or an attached `docker run --rm -i` container.
 Both Compose files inherit the image health check: HTTP probes `/healthz` on
-the configured `PORT` (default `3000`); stdio uses container process liveness
+the configured address and `PORT` (default `3000`). The probe reads only
+`TRANSPORT`, `HOST`, and `PORT`. Stdio uses container process liveness
 without opening an HTTP listener. The MCP client checks protocol responsiveness.
 
 | Setting | Direct stdio | Direct Streamable HTTP | Current Docker Compose files |
@@ -34,7 +35,10 @@ without opening an HTTP listener. The MCP client checks protocol responsiveness.
 | `TRELLO_API_KEY`, `TRELLO_TOKEN` | Required in the child-process environment. | Required in the server environment. | Required; Compose reads and forwards both. |
 | `TRANSPORT` | Set to `stdio`. | Set to `http`, or omit it for the default. | Forwarded; keep the default `http`. |
 | `PORT` | Not used; stdio opens no listener. | Sets the Node HTTP listener port. | Not forwarded; the container listener remains `3000`. Use `TRELLO_MCP_HOST_PORT` for the host-side port. |
-| `MCP_AUTH_TOKEN` | Not used. | Optionally protects HTTP MCP requests. | Forwarded when set. |
+| `HOST` | No listener. | Sets the bind address (default `127.0.0.1`). | Fixed to `0.0.0.0` for port forwarding. |
+| `MCP_AUTH_TOKEN` | Not used. | Required for non-loopback binds by default. | Required by default, even with host-loopback publication. |
+| `MCP_ALLOWED_ORIGINS` | Not used. | Allows additional exact browser origins. | Forwarded. |
+| `ALLOW_UNAUTHENTICATED_EXPOSURE` | Not used. | Permits a tokenless non-loopback bind when explicitly enabled. | Forwarded, default `false`. |
 | `TRELLO_ATTACHMENT_UPLOAD_ROOT` | May point to an absolute path on the local machine. | May point to an absolute path on the server. | Not forwarded or mounted by the checked-in files. An override is required. |
 | Rate-limit and retry variables | Supported. | Supported. | Forwarded with their defaults. |
 | `LOG_LEVEL` | Supported; logs go to stderr to keep stdout protocol-only. | Supported. | Forwarded with the `info` default. |
@@ -66,6 +70,7 @@ confirm the configured member and token permissions before making a write.
 | Variable | Required | Default | Accepted values and behavior |
 | --- | --- | --- | --- |
 | `TRANSPORT` | No | `http` | `http` starts the Streamable HTTP server. `stdio` connects over standard input/output and opens no network listener. |
+| `HOST` | No | `127.0.0.1` | Direct HTTP bind address. Use `::1` for IPv6 loopback or explicitly choose a wider address for remote clients. |
 | `PORT` | No | `3000` | Positive integer from `1` through `65535`. Used only by the direct HTTP listener. |
 | `LOG_LEVEL` | No | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. |
 
@@ -109,16 +114,32 @@ http://127.0.0.1:3000/readyz
 
 `/mcp` is the only MCP route. Other non-health paths return `404`.
 
-Those URLs use loopback from the client side, but the direct Node server does
-not expose a host-bind configuration variable: it calls `listen(PORT)` without
-a hostname. Use host firewall rules, container port publishing, or a properly
-configured reverse proxy when the listener's network boundary matters.
-
 ## HTTP authentication and exposure
 
 | Variable | Required | Default | Behavior |
 | --- | --- | --- | --- |
-| `MCP_AUTH_TOKEN` | No | Unset | When non-empty, HTTP MCP requests require `Authorization: Bearer <token>`. An empty or whitespace-only value is treated as unset. |
+| `MCP_AUTH_TOKEN` | Non-loopback HTTP by default | Unset | Every `/mcp` request must send `Authorization: Bearer <token>` when set. Empty or whitespace-only values count as unset. |
+| `MCP_ALLOWED_ORIGINS` | No | Empty | Additional exact browser origins, separated by commas. Include the scheme, hostname and any non-default port, e.g. `https://client.example.com,https://inspector.example.com:8443`. |
+| `ALLOW_UNAUTHENTICATED_EXPOSURE` | No | `false` | Set `true` only to run a non-loopback listener without a token under another access-control layer. The server always enforces a configured token. |
+
+The process validates the bind before starting HTTP. If a non-loopback bind is
+refused, configure a token or choose a loopback `HOST` such as `127.0.0.1` or
+`::1`. If a direct launch previously relied on the system default to accept remote
+connections, set `HOST` explicitly to the intended interface. The guard applies to wildcard addresses (`0.0.0.0` and `::`), LAN IPs
+and other non-loopback hosts.
+
+Every HTTP method on `/mcp` accepts requests without an `Origin` header, as used
+by native MCP clients. When a browser sends an origin, it must be HTTP(S) on
+loopback (including `localhost`, `127.0.0.1` or `[::1]`, on any port), or an
+exact entry in `MCP_ALLOWED_ORIGINS`. Use the origin of the **browser client**.
+For a trusted browser extension, add its exact extension origin as sent in the
+`Origin` header. Omit paths, trailing slashes and wildcards. Other origins
+receive HTTP 403 before MCP session handling.
+
+For browser JavaScript, a same-origin reverse proxy can serve the client and
+`/mcp` together. If the two origins differ, configure the proxy to handle CORS
+preflight requests and return CORS response headers for the trusted client.
+The server's origin allowlist checks incoming requests.
 
 `MCP_AUTH_TOKEN` is created by the operator. It is separate from
 `TRELLO_TOKEN`, is not sent to Trello, and has no effect in stdio mode. Configure
@@ -133,9 +154,17 @@ proxy. Keep local deployments bound or published to loopback. If the service
 must be reachable across a network, terminate HTTPS and apply appropriate
 access controls in front of it.
 
-The checked-in Compose files publish the service on `127.0.0.1` by default.
-Change `TRELLO_MCP_HOST_BIND_IP` to `0.0.0.0` only when access from every host
-interface is intentional and the surrounding network controls are ready.
+The checked-in Compose files bind to `HOST=0.0.0.0` inside the container
+and publish to `127.0.0.1` on the host by default. For LAN access, change
+`TRELLO_MCP_HOST_BIND_IP` to the intended host interface and keep the token set.
+
+**Migration for tokenless Compose HTTP installations:** Before upgrading,
+generate a separate secret (for example, with `openssl rand -hex 32`), set it
+as `MCP_AUTH_TOKEN` on the server, and configure the same bearer token in each
+HTTP client. Deploy the updated Compose manifest, or set `HOST=0.0.0.0` in
+your custom service environment for Docker port forwarding. The new image
+checks the container bind and requires a token
+even when the host port is published only to loopback.
 
 ## Local attachment uploads
 
@@ -234,10 +263,10 @@ on port `3000` and publish it to a configurable host address and port.
 | `TRELLO_MCP_IMAGE_TAG` | `latest` | Tag appended to `ghcr.io/enthouan/trello-mcp` by `docker-compose.yml`. Not used by the local-build file. |
 | `TRELLO_MCP_NETWORK` | `trello-mcp_network` | Name of the Compose bridge network. Compose-only. |
 
-Compose also forwards `TRANSPORT`, `LOG_LEVEL`, `MCP_AUTH_TOKEN`, and all five
-rate-limit/retry variables. It does not forward `PORT`; setting `PORT` in
-`.env` does not change the container listener. Set `TRELLO_MCP_HOST_PORT`
-instead.
+Compose forwards `TRANSPORT`, `LOG_LEVEL`, `MCP_AUTH_TOKEN`, `MCP_ALLOWED_ORIGINS`,
+`ALLOW_UNAUTHENTICATED_EXPOSURE`, and all five rate-limit/retry variables.
+Direct-run `HOST` and `PORT` settings in `.env` do not change the container's
+`0.0.0.0:3000` listener. Use the host publication variables in the table above.
 
 ### Published image tags
 
@@ -248,17 +277,18 @@ instead.
 | `X.Y.Z` | Pins one exact release. | Recommended for reproducible deployments. |
 | `sha-<commit>` | Pins the image built for one commit. | Useful for audit trails and debugging. |
 
-For example:
+In the Compose examples below, replace `X.Y.Z` with an exact published release
+that includes these HTTP defaults. Use the local-build Compose file to try
+changes ahead of a release.
 
 ```dotenv
 TRELLO_MCP_HOST_BIND_IP=127.0.0.1
 TRELLO_MCP_HOST_PORT=3000
-TRELLO_MCP_IMAGE_TAG=1.0.0
+TRELLO_MCP_IMAGE_TAG=X.Y.Z
 TRELLO_MCP_NETWORK=trello-mcp_network
 ```
 
-The image is `ghcr.io/enthouan/trello-mcp:<tag>`. Prefer an available exact
-`X.Y.Z` tag for production rather than copying the example version indefinitely.
+The published-image Compose file pulls `ghcr.io/enthouan/trello-mcp:<tag>`.
 
 ## Loading environment variables
 
@@ -284,8 +314,8 @@ interpolation. Start from the sanitized template:
 cp .env.example .env
 ```
 
-Replace the credential placeholders, keep `.env` out of source control, and
-then run the selected Compose file. A value in `.env` reaches the container only
+Set the Trello credentials and `MCP_AUTH_TOKEN`, keep `.env` out of source
+control, and then run the selected Compose file. A value in `.env` reaches the container only
 when the Compose service explicitly includes it under `environment` (or an
 override adds it). This distinction is why `TRELLO_ATTACHMENT_UPLOAD_ROOT` and
 `PORT` behave differently from the variables that the checked-in files forward.
@@ -304,14 +334,15 @@ TRELLO_TOKEN=your-token
 
 ```dotenv
 TRANSPORT=http
+HOST=127.0.0.1
 PORT=3000
 TRELLO_API_KEY=your-api-key
 TRELLO_TOKEN=your-token
 MCP_AUTH_TOKEN=use-a-separate-strong-secret
 ```
 
-Omit `MCP_AUTH_TOKEN` only when unauthenticated MCP access is appropriate for
-the listener's network boundary.
+The loopback example can run without a token. Configure a token before moving
+the listener to a wider interface.
 
 ### Published image with Compose
 
@@ -322,7 +353,7 @@ TRANSPORT=http
 MCP_AUTH_TOKEN=use-a-separate-strong-secret
 TRELLO_MCP_HOST_BIND_IP=127.0.0.1
 TRELLO_MCP_HOST_PORT=3000
-TRELLO_MCP_IMAGE_TAG=1.0.0
+TRELLO_MCP_IMAGE_TAG=X.Y.Z
 ```
 
 Continue with [Set up your MCP client](/getting-started/clients/), or compare the complete

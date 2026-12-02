@@ -184,6 +184,8 @@ describe("installation and onboarding content", () => {
       "Install and distribution",
       "ghcr.io/enthouan/trello-mcp",
       "Pins one exact release",
+      "Before upgrading a tokenless Compose HTTP installation",
+      "HOST=0.0.0.0",
       "Follows the current main branch build",
       "Set TRELLO_MCP_IMAGE_TAG to an exact published X.Y.Z release",
       "Local Docker build",
@@ -199,18 +201,15 @@ describe("installation and onboarding content", () => {
     expect(routeText(docker)).not.toContain("http://localhost:3000");
 
     for (const marker of [
-      "Direct Node.js HTTP is not loopback-constrained",
+      "The default listener is 127.0.0.1:3000",
       "MCP_AUTH_TOKEN",
       "terminate TLS at a reverse proxy",
-      "trello-mcp does not implement that option",
+      "MCP_ALLOWED_ORIGINS",
+      "ALLOW_UNAUTHENTICATED_EXPOSURE=true",
       "docker compose -f docker-compose.local.yml up --build",
     ]) {
       expect(routeText(http)).toContain(marker);
     }
-    expect(routeText(http)).not.toContain("MCP_ALLOWED_ORIGINS");
-    expect(routeText(http)).not.toContain(
-      "refuses an unauthenticated non-loopback bind",
-    );
 
     for (const marker of [
       "No network listener is opened",
@@ -570,6 +569,9 @@ describe("long-form operational content", () => {
       "TRELLO_RATE_LIMIT_CAPACITY",
       "TRELLO_RETRY_MAX_ATTEMPTS",
       "TRELLO_MCP_HOST_BIND_IP",
+      "HOST=0.0.0.0",
+      "MCP_ALLOWED_ORIGINS",
+      "ALLOW_UNAUTHENTICATED_EXPOSURE",
       "TRELLO_MCP_IMAGE_TAG",
       "Current Compose limitation",
       "Adding the variable to .env alone therefore does not enable local uploads",
@@ -580,7 +582,6 @@ describe("long-form operational content", () => {
     it(`${route} preserves its operational boundaries`, async () => {
       const text = routeText(await readRoute(route));
       for (const marker of markers) expect(text).toContain(marker);
-      expect(text).not.toContain("MCP_ALLOWED_ORIGINS");
     });
   }
 });

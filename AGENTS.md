@@ -102,7 +102,7 @@ corepack pnpm exec biome check --write path/to/file.ts
 - `src/server.ts`: MCP server construction and tool registration.
 - `src/config.ts`: environment variable schema. Keep auth to `TRELLO_API_KEY` and `TRELLO_TOKEN`.
 - `src/health.ts`: HTTP health/readiness responses.
-- `src/http-auth.ts`: optional `MCP_AUTH_TOKEN` bearer check for HTTP MCP requests.
+- `src/http-auth.ts`: HTTP MCP request access checks.
 - `src/trello/client.ts`: Trello REST client, auth query parameters, rate limiting, retries, response parsing, typed errors.
 - `src/trello/auth.ts`: read-only `auth_whoami` and `auth_token_info` credential diagnostic tools.
 - `src/trello/boards.ts`: board discovery and board-level list, card, label, member, and custom field tools.
@@ -168,7 +168,10 @@ Current public env vars:
 
 - `TRELLO_API_KEY`, required.
 - `TRELLO_TOKEN`, required.
-- `MCP_AUTH_TOKEN`, optional, no default; requires `Authorization: Bearer <token>` on HTTP MCP requests when set.
+- `HOST`, optional, defaults to `127.0.0.1` for direct HTTP. Both Compose files set it to `0.0.0.0` inside the container.
+- `MCP_AUTH_TOKEN`, required for non-loopback HTTP binds by default. When set, every HTTP MCP request requires `Authorization: Bearer <token>`.
+- `MCP_ALLOWED_ORIGINS`, optional, comma-separated additional exact browser origins allowed at `/mcp`.
+- `ALLOW_UNAUTHENTICATED_EXPOSURE`, defaults to `false`. Set to `true` to allow a tokenless non-loopback HTTP bind.
 - `TRELLO_ATTACHMENT_UPLOAD_ROOT`, optional, no default; enables server-local attachment uploads when set to an absolute directory.
 - `TRANSPORT`, optional, default `http`, valid values `http` or `stdio`.
 - `PORT`, optional, default `3000`.
