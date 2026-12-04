@@ -37,11 +37,14 @@ invocation:
 
 1. **Load runtime configuration at startup.** Zod validates the required
    `TRELLO_API_KEY` and `TRELLO_TOKEN`, transport choice, port, logging level,
-   attachment root, and rate-limit and retry settings. Invalid configuration
-   stops startup instead of producing a partially configured server.
+   attachment root, and rate-limit and retry settings. Before either transport
+   starts, the server resolves the enabled and disabled tool names against its
+   built-in catalog. Invalid configuration stops startup.
 2. **Establish an MCP connection.** Before invoking a tool, the client
    initializes either a child process over `stdio` or an HTTP session at `/mcp`,
-   then requests the tool catalog and chooses a named tool.
+   then requests the tool catalog and chooses a named tool. Only selected
+   definitions are registered, so an excluded tool has no advertised schema
+   and a direct call to it fails before the handler runs.
 3. **Validate tool input.** Each registered tool has a Zod input schema. Empty
    IDs, missing required values, unsupported enums, malformed URLs, and invalid
    field-specific combinations fail before a Trello request is sent. A
@@ -101,9 +104,8 @@ described in [Trello Workflows](/guides/workflows/).
 | Direct Node.js — Streamable HTTP | A persistent process listens on the configured port. A firewall, container publisher, or reverse proxy controls reachability. | A service deployment whose network boundary you manage explicitly. |
 | Docker Compose — Streamable HTTP | The container accepts connections on internal port `3000`; Docker publishes it on host loopback by default. | Local or operator-managed deployments shared by HTTP-capable clients. |
 
-All three expose the same tool catalog. The choice changes how a client reaches
-the server and where credentials live, not which Trello operations are
-available.
+All three apply the same tool-selection settings. The server's environment
+determines the catalog that clients can discover and call.
 
 ## Transport boundaries
 
@@ -176,8 +178,9 @@ needs routing that keeps a session on the process that created it, or another
 design that preserves that process-local state. `trello-mcp` does not provide a
 shared session store.
 
-HTTP sessions have separate MCP server and transport instances, but they share
-the process's `TrelloClient`. Requests therefore pass through the same local
+HTTP sessions have separate MCP server and transport instances. Every session
+uses the tool selection fixed at process startup and shares the process's
+`TrelloClient`. Requests therefore pass through the same local
 pacing and 429-retry implementation, rather than receiving a client instance
 per session.
 

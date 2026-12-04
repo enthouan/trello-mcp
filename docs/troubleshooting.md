@@ -55,6 +55,10 @@ Check the variable names rather than printing the entire environment:
 - `TRANSPORT` must be `stdio` or `http`.
 - `PORT` must be an integer from `1` through `65535`.
 - Rate-limit and retry settings must be positive integers.
+- For `TRELLO_ENABLED_TOOLS` and `TRELLO_DISABLED_TOOLS`, check both lists
+  for misspellings, case differences, wildcards, or blank entries between
+  commas. Remove an unused variable entirely. An explicitly empty value
+  fails validation, as does disabling every tool in the enabled selection.
 - `TRELLO_ATTACHMENT_UPLOAD_ROOT`, when set, must be an absolute path. Runtime
   file checks happen later, when `card_attachment_upload` is called.
 - `LOG_LEVEL` must be one of the levels listed in the
@@ -63,6 +67,15 @@ Check the variable names rather than printing the entire environment:
 Remove accidental surrounding quotes or whitespace from credentials, restart
 the server, and try again. Never share `.env`, `printenv`, `env`, Docker
 inspection output, or an MCP client configuration containing real values.
+
+### A tool in the reference catalog is missing
+
+Reconnect to the intended server and inspect `tools/list`. Check whether the
+name appears in `TRELLO_DISABLED_TOOLS` or was omitted from
+`TRELLO_ENABLED_TOOLS`. The disabled list wins when a name appears in both.
+An excluded name returns a tool-not-found error before any request reaches
+Trello. After correcting the selection, restart the server (recreate a
+Compose service with `docker compose up -d`) and reconnect the client.
 
 ### The compiled entrypoint is missing
 

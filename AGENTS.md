@@ -168,6 +168,8 @@ Current public env vars:
 
 - `TRELLO_API_KEY`, required.
 - `TRELLO_TOKEN`, required.
+- `TRELLO_ENABLED_TOOLS`, optional comma-separated exact public names to expose at startup. Omit to start with the full inventory.
+- `TRELLO_DISABLED_TOOLS`, optional comma-separated exact public names to remove after applying the enabled list. Both settings reject blank entries, unknown names, and selections that leave no tools.
 - `HOST`, optional, defaults to `127.0.0.1` for direct HTTP. Both Compose files set it to `0.0.0.0` inside the container.
 - `MCP_AUTH_TOKEN`, required for non-loopback HTTP binds by default. When set, every HTTP MCP request requires `Authorization: Bearer <token>`.
 - `MCP_ALLOWED_ORIGINS`, optional, comma-separated additional exact browser origins allowed at `/mcp`.

@@ -41,6 +41,8 @@ services:
     environment:
       - TRELLO_API_KEY=${TRELLO_API_KEY:?Set TRELLO_API_KEY in .env}
       - TRELLO_TOKEN=${TRELLO_TOKEN:?Set TRELLO_TOKEN in .env}
+      - TRELLO_ENABLED_TOOLS
+      - TRELLO_DISABLED_TOOLS
       - TRANSPORT=${TRANSPORT:-http}
       # Docker forwards to the container interface. Restrict the published host
       # interface with TRELLO_MCP_HOST_BIND_IP and authenticate /mcp with a token.

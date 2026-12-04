@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
+import { allTools } from "../src/trello/tools.js";
 
 const baseEnv = {
   TRELLO_API_KEY: "key",
@@ -7,6 +8,76 @@ const baseEnv = {
 };
 
 describe("loadConfig", () => {
+  describe("tool selection", () => {
+    it("trims and deduplicates exact names and preserves inventory order", () => {
+      const env = {
+        ...baseEnv,
+        TRELLO_ENABLED_TOOLS: " card_get, board_lists,card_get , list_cards ",
+        TRELLO_DISABLED_TOOLS: " list_cards,list_cards ",
+      };
+      const { tools } = loadConfig(env);
+      expect(tools.map(({ name }) => name)).toEqual([
+        "board_lists",
+        "card_get",
+      ]);
+      for (const tool of tools) {
+        expect(tool).toBe(allTools.find(({ name }) => name === tool.name));
+      }
+      expect(loadConfig(baseEnv).tools).toEqual(allTools);
+    });
+
+    it.each(["TRELLO_ENABLED_TOOLS", "TRELLO_DISABLED_TOOLS"])(
+      "rejects every invalid entry in %s without echoing untrusted values",
+      (setting) => {
+        for (const [value, diagnostic] of [
+          ["", "Entry 1 is blank"],
+          ["  ", "Entry 1 is blank"],
+          [",card_get", "Entry 1 is blank"],
+          ["card_get,", "Entry 2 is blank"],
+          ["card_get,,board_lists", "Entry 2 is blank"],
+          ["card_get,  ,board_lists", "Entry 2 is blank"],
+          ["Card_Get", "Entry 1 is unknown"],
+          ["trello_card_get", "Entry 1 is unknown"],
+          ["card_*", "Entry 1 is unknown"],
+          ["card_get board_lists", "Entry 1 is unknown"],
+          ["card_get,?token=synthetic-secret", "Entry 2 is unknown"],
+        ] as const) {
+          const parse = () => loadConfig({ ...baseEnv, [setting]: value });
+          expect(parse).toThrow(setting);
+          expect(parse).toThrow(diagnostic);
+          expect(parse).not.toThrow(/synthetic-secret/);
+        }
+      },
+    );
+
+    it("validates both lists before applying either selector", () => {
+      const parse = () =>
+        loadConfig({
+          ...baseEnv,
+          TRELLO_ENABLED_TOOLS: "card_get,unknown",
+          TRELLO_DISABLED_TOOLS: "unknown",
+        });
+      expect(parse).toThrow("TRELLO_ENABLED_TOOLS");
+      expect(parse).toThrow("TRELLO_DISABLED_TOOLS");
+      expect(() =>
+        loadConfig({
+          ...baseEnv,
+          TRELLO_ENABLED_TOOLS: "card_get",
+          TRELLO_DISABLED_TOOLS: "board_lists,unknown",
+        }),
+      ).toThrow("TRELLO_DISABLED_TOOLS");
+    });
+
+    it.each([
+      { TRELLO_ENABLED_TOOLS: "card_get", TRELLO_DISABLED_TOOLS: "card_get" },
+      { TRELLO_DISABLED_TOOLS: allTools.map(({ name }) => name).join(",") },
+    ])("rejects an empty effective catalog", (selectors) => {
+      expect(() => loadConfig({ ...baseEnv, ...selectors })).toThrow(
+        /No tools remain.*at least one tool/,
+      );
+    });
+  });
+
   it("defaults HTTP to loopback with the exposure override disabled", () => {
     expect(loadConfig(baseEnv)).toMatchObject({
       TRANSPORT: "http",
