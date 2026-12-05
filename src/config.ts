@@ -1,11 +1,30 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import {
-  DEFAULT_HTTP_HOST,
-  isLoopbackHost,
-  normalizeHttpHost,
-  parseHttpOrigin,
-} from "./http-host.js";
+import { isLoopbackHost, parseHttpOrigin } from "./http-host.js";
+import { TransportConfigSchema } from "./transport-config.js";
+import { allTools } from "./trello/tools.js";
+
+export { TransportConfigSchema };
+
+const builtInToolNames = new Set(allTools.map(({ name }) => name));
+const ToolNamesSchema = z.string().transform((value, ctx) => {
+  const names = new Set<string>();
+  for (const [index, entry] of value.split(",").entries()) {
+    const name = entry.trim();
+    if (builtInToolNames.has(name)) {
+      names.add(name);
+    } else {
+      // Identify the entry by position so a pasted credential never reaches logs.
+      ctx.addIssue({
+        code: "custom",
+        message: name
+          ? `Entry ${index + 1} is unknown. Use an exact, case-sensitive name from the built-in tool catalog.`
+          : `Entry ${index + 1} is blank. Supply a tool name or unset the variable.`,
+      });
+    }
+  }
+  return names;
+});
 
 const LogLevelSchema = z.enum([
   "trace",
@@ -24,20 +43,11 @@ const positiveIntegerEnv = (defaultValue: number) =>
     z.coerce.number().int().positive().default(defaultValue),
   );
 
-export const TransportConfigSchema = z.object({
-  TRANSPORT: z.enum(["http", "stdio"]).default("http"),
-  HOST: z
-    .string()
-    .trim()
-    .min(1)
-    .default(DEFAULT_HTTP_HOST)
-    .transform(normalizeHttpHost),
-  PORT: z.coerce.number().int().positive().max(65_535).default(3000),
-});
-
 const EnvironmentSchema = TransportConfigSchema.extend({
   TRELLO_API_KEY: z.string().min(1, "TRELLO_API_KEY is required"),
   TRELLO_TOKEN: z.string().min(1, "TRELLO_TOKEN is required"),
+  TRELLO_ENABLED_TOOLS: ToolNamesSchema.optional(),
+  TRELLO_DISABLED_TOOLS: ToolNamesSchema.optional(),
   MCP_AUTH_TOKEN: z
     .preprocess(
       (value) =>
@@ -102,6 +112,23 @@ const ConfigSchema = EnvironmentSchema.refine(
     path: ["MCP_AUTH_TOKEN"],
     message:
       "A non-loopback HTTP bind requires MCP_AUTH_TOKEN. Set a bearer token, use HOST=127.0.0.1, or explicitly set ALLOW_UNAUTHENTICATED_EXPOSURE=true if access is secured elsewhere.",
+  },
+).transform(
+  ({ TRELLO_ENABLED_TOOLS, TRELLO_DISABLED_TOOLS, ...config }, ctx) => {
+    const tools = allTools.filter(
+      ({ name }) =>
+        (!TRELLO_ENABLED_TOOLS || TRELLO_ENABLED_TOOLS.has(name)) &&
+        !TRELLO_DISABLED_TOOLS?.has(name),
+    );
+    if (tools.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["TRELLO_DISABLED_TOOLS"],
+        message:
+          "No tools remain. Adjust TRELLO_DISABLED_TOOLS or TRELLO_ENABLED_TOOLS to expose at least one tool.",
+      });
+    }
+    return { ...config, tools };
   },
 );
 

@@ -78,6 +78,7 @@ The complete project documentation is available at [trello-mcp.com](https://trel
 - Build locally with a separate Compose file.
 - Use Streamable HTTP for container deployments.
 - Use stdio for local MCP clients that launch the server as a child process.
+- Choose which built-in tools clients can discover and call on each server.
 - Keep stdio logs on stderr so local MCP clients receive protocol-only stdout.
 - Expose HTTP health and readiness endpoints.
 - Bind direct HTTP to loopback by default and check browser origins on every MCP request.
@@ -242,9 +243,12 @@ curl http://127.0.0.1:3000/readyz
 
 If you changed `TRELLO_MCP_HOST_PORT`, replace `3000` with that host port. If you changed `TRELLO_MCP_HOST_BIND_IP` from `127.0.0.1`, use a hostname or IP address that can reach the bound host interface.
 
-Then confirm the MCP client discovers the current 77-tool surface. With an
-intentional read-only credential check, call `auth_whoami` or `auth_token_info`
-from the client. Do not make a write-side Trello call just to prove setup.
+Confirm that the MCP client discovers the expected tools. By default it sees
+the full [tool catalog](#tool-catalog). To expose only three board-reading tools,
+set `TRELLO_ENABLED_TOOLS=board_lists,list_cards,card_get` in the stdio child's
+environment or the HTTP server's environment (including the Compose `.env`).
+Restart the process or recreate the container, then reconnect the client.
+The client guide includes a [read-only check for this selection](docs/client-setup.md#verify-a-selected-catalog).
 
 ## Trello Credentials
 
@@ -279,6 +283,8 @@ attachment-upload requirements.
 | `MCP_ALLOWED_ORIGINS` | no | | Comma-separated exact browser origins allowed at `/mcp`, in addition to loopback origins. Native clients can omit `Origin`. |
 | `ALLOW_UNAUTHENTICATED_EXPOSURE` | no | `false` | Set `true` to permit a non-loopback HTTP listener without a token when another layer controls access. A configured token is always enforced. |
 | `TRELLO_ATTACHMENT_UPLOAD_ROOT` | no | | Absolute server-side directory that enables local file attachment uploads. Leave unset to disable local uploads. |
+| `TRELLO_ENABLED_TOOLS` | no | All built-in tools | Restrict this instance to the exact, case-sensitive tool names in a comma-separated list. |
+| `TRELLO_DISABLED_TOOLS` | no | None | Remove these exact names, including any also present in the enabled list. |
 | `TRELLO_RATE_LIMIT_CAPACITY` | no | `100` | Token-bucket capacity for Trello requests before the client waits for a refill. Must be a positive integer. |
 | `TRELLO_RATE_LIMIT_REFILL_INTERVAL_MS` | no | `10000` | Token-bucket refill interval in milliseconds. Must be a positive integer. |
 | `TRELLO_RETRY_MAX_ATTEMPTS` | no | `3` | Total attempts for a Trello request when Trello returns HTTP `429`. Must be a positive integer. |
@@ -291,6 +297,10 @@ attachment-upload requirements.
 | `TRELLO_MCP_HOST_PORT` | no | `3000` | Docker Compose host port mapped to the container's fixed internal `3000` listener. |
 | `TRELLO_MCP_IMAGE_TAG` | no | `latest` | Published image tag; `latest` follows `main`, `X.Y` follows the newest patch in that minor release line, and `X.Y.Z` pins to an exact release. |
 | `TRELLO_MCP_NETWORK` | no | `trello-mcp_network` | Docker Compose bridge network name. |
+
+Leave unused selectors unset. Empty entries, unknown names, or a selection
+that leaves no tools cause startup to fail. Trello permissions and the
+attachment upload root still apply to selected tools.
 
 ## Live Trello Smoke Tests
 
@@ -535,6 +545,9 @@ Use `card_custom_field_clear` to clear an existing card custom field value. Trel
 See [docs/api-coverage.md](docs/api-coverage.md) for the Trello REST API group coverage matrix, deferred endpoint families, and current non-goals.
 
 ## Tool Catalog
+
+This reference shows the default registration with both selectors unset. A
+configured instance lists and accepts calls only for its selected tools.
 
 <!-- tools:start -->
 **77 tools** are registered. Names, descriptions, and key inputs are generated from `allTools`.
