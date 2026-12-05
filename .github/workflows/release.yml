@@ -16,7 +16,17 @@ permissions:
   contents: read
 
 jobs:
+  release-notes:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/release-notes.yml
+    with:
+      base: ${{ github.event_name == 'push' && github.ref_type == 'branch' && github.event.before || '' }}
+      release: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
   release-policy:
+    needs: release-notes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

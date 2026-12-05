@@ -47,6 +47,16 @@ state before preparing the PR.
 
 ## Prepare The Release PR
 
+Read the shared `mcp-release-notes` skill at the exact revision used by CI
+before editing `CHANGELOG.md`. From the repository root:
+
+```bash
+notes_pin=$(sed -nE 's|.*enthouan/skills-mcp/mcp-release-notes@([0-9a-f]{40}) .*|\1|p' .github/workflows/release-notes.yml)
+test "${#notes_pin}" -eq 40 &&
+  gh api -H 'Accept: application/vnd.github.raw+json' \
+    "repos/enthouan/skills-mcp/contents/mcp-release-notes/SKILL.md?ref=${notes_pin}"
+```
+
 Use a branch from `origin/main`, for example:
 
 ```bash
@@ -58,7 +68,7 @@ Make the smallest release metadata change:
 - Set `package.json` `version` to `X.Y.Z`.
 - Set `server.json` `version` to `X.Y.Z` and its OCI identifier to `ghcr.io/enthouan/trello-mcp:X.Y.Z`. Preserve `TRANSPORT=stdio`, the independent/community disclaimer, and both required secret Trello inputs without values.
 - Run `corepack pnpm registry:check` to validate the vendored official schema, ownership label, and package/manifest/image version alignment. Do not substitute `latest` or an older image. Verify the Dockerfile label and Release index annotation both equal `io.github.enthouan/trello-mcp`. Older artifacts without ownership metadata require a real new packaging release; never retrofit a published image.
-- Add the new `CHANGELOG.md` section at the top with user-facing changes grouped like existing releases.
+- Move the user-facing entries from `## Unreleased` into the new `## vX.Y.Z` section immediately below it. Leave the standing Unreleased heading in place for the next cycle. The shared check validates the format and verifies that the PRs cited by the new release have merged.
 - Update docs only when release behavior or supported commands changed.
 - If the release adds, removes, renames, or materially changes public MCP tools
   or Trello endpoint coverage, check `docs/api-coverage.md` and update the
@@ -229,12 +239,16 @@ the same release tag. Follow Registry Recovery below when GHCR succeeded.
 
 Create the GitHub Release only after the tag policy, GHCR image checks, and
 exact official Registry payload verification pass. Use the title `vX.Y.Z` exactly, without `release` or any other suffix,
-and use the changelog section as notes.
+and use that tag's changelog section as the notes.
 
 ```bash
 version=X.Y.Z
-gh release create "v${version}" --repo enthouan/trello-mcp --title "v${version}" \
-  --notes "$(git show origin/main:CHANGELOG.md | awk -v "tag=v${version}" '$0 == "## " tag {p=1; next} /^## v/ && p {p=0} p {print}')"
+notes_file=$(mktemp)
+git show "v${version}:CHANGELOG.md" | awk -v heading="## v${version}" \
+  '$0 == heading {selected=1; next} selected && /^## / {exit} selected {print}' > "$notes_file"
+test -s "$notes_file" &&
+  gh release create "v${version}" --repo enthouan/trello-mcp --title "v${version}" \
+    --notes-file "$notes_file"
 gh release view "v${version}" --repo enthouan/trello-mcp \
   --json tagName,name,isDraft,isPrerelease,publishedAt,url
 ```

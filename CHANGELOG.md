@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+**Upgrade note.** Before upgrading a tokenless Compose installation, set
+`MCP_AUTH_TOKEN` on the server and configure each HTTP client to send the same
+bearer token. Use the updated Compose file or set `HOST=0.0.0.0` inside a
+custom container. For direct Node installations serving remote clients, set
+`HOST` to the intended interface. Add each trusted remote browser origin to
+`MCP_ALLOWED_ORIGINS`. See the [HTTP configuration guide](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure).
+
+### Added
+
+- Pull stable releases from `docker.io/enthouan/trello-mcp`. Exact version tags share the verified GHCR image digest, and Docker Hub's `latest` follows the newest eligible stable release. ([#256](https://github.com/enthouan/trello-mcp/pull/256), [#258](https://github.com/enthouan/trello-mcp/pull/258))
+
+### Changed
+
+- Direct HTTP launches bind to loopback by default. Wider binds require a bearer token unless the operator explicitly enables unauthenticated exposure behind another access-control layer. ([#261](https://github.com/enthouan/trello-mcp/pull/261))
+- HTTP requests carrying a browser origin must come from loopback or an origin listed in `MCP_ALLOWED_ORIGINS`. ([#261](https://github.com/enthouan/trello-mcp/pull/261))
+
 ## v1.0.5
 
 Maintenance release refreshing runtime, documentation, and development

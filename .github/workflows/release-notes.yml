@@ -1,0 +1,31 @@
+name: Release notes
+
+on:
+  workflow_call:
+    inputs:
+      base:
+        description: Commit against which to check newly added releases
+        required: false
+        type: string
+      release:
+        description: Release tag whose notes must be ready to publish
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: enthouan/skills-mcp/mcp-release-notes@7a29cb54563554ec3c5914185b4670209fe37922 # v1.0.0
+        with:
+          base: ${{ inputs.base }}
+          release: ${{ inputs.release }}
