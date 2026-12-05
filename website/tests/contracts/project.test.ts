@@ -202,27 +202,9 @@ describe("website package and command boundaries", () => {
     expect(workflow).toMatch(
       /name: website-qa[\s\S]*website\/playwright-report\/[\s\S]*website\/test-results\/[\s\S]*retention-days: 14/,
     );
-    const jobs = parse(workflow).jobs;
-    const expression = (value: string) => `$${`{{ ${value} }}`}`;
-    expect(jobs["release-notes"]).toMatchObject({
-      uses: "./.github/workflows/release-notes.yml",
-      with: {
-        base: expression(
-          "github.event.pull_request.base.sha || github.event.before",
-        ),
-      },
-    });
-    expect(jobs.check.if).toBe("always()");
-    expect(jobs.check.needs).toEqual(["test", "website", "release-notes"]);
-    const verify = jobs.check.steps[0];
-    for (const [variable, job] of [
-      ["TEST_RESULT", "test"],
-      ["WEBSITE_RESULT", "website"],
-      ["NOTES_RESULT", "release-notes"],
-    ] as const) {
-      expect(verify.env[variable]).toBe(expression(`needs.${job}.result`));
-      expect(verify.run).toContain(`test "$${variable}" = success`);
-    }
+    expect(workflow).toMatch(
+      /check:\n\s+if: always\(\)\n\s+needs: \[test, website\][\s\S]*TEST_RESULT: \$\{\{ needs\.test\.result \}\}[\s\S]*WEBSITE_RESULT: \$\{\{ needs\.website\.result \}\}[\s\S]*test "\$TEST_RESULT" = success[\s\S]*test "\$WEBSITE_RESULT" = success/,
+    );
     expect(workflow).toMatch(
       /docker:\n\s+if: github\.event_name == 'pull_request'[\s\S]*docker compose --env-file \.env\.example config --quiet[\s\S]*docker compose --env-file \.env\.example -f docker-compose\.local\.yml config --quiet[\s\S]*platforms: linux\/amd64,linux\/arm64[\s\S]*push: false[\s\S]*outputs: type=cacheonly/,
     );

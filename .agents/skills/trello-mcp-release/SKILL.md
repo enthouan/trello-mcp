@@ -47,15 +47,7 @@ state before preparing the PR.
 
 ## Prepare The Release PR
 
-Read the shared `mcp-release-notes` skill at the exact revision used by CI
-before editing `CHANGELOG.md`. From the repository root:
-
-```bash
-notes_pin=$(sed -nE 's|.*enthouan/skills-mcp/mcp-release-notes@([0-9a-f]{40}) .*|\1|p' .github/workflows/release-notes.yml)
-test "${#notes_pin}" -eq 40 &&
-  gh api -H 'Accept: application/vnd.github.raw+json' \
-    "repos/enthouan/skills-mcp/contents/mcp-release-notes/SKILL.md?ref=${notes_pin}"
-```
+Read the [shared release skill (v0.1.0)](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/SKILL.md) when preparing release notes or cutting a release.
 
 Use a branch from `origin/main`, for example:
 
@@ -68,7 +60,7 @@ Make the smallest release metadata change:
 - Set `package.json` `version` to `X.Y.Z`.
 - Set `server.json` `version` to `X.Y.Z` and its OCI identifier to `ghcr.io/enthouan/trello-mcp:X.Y.Z`. Preserve `TRANSPORT=stdio`, the independent/community disclaimer, and both required secret Trello inputs without values.
 - Run `corepack pnpm registry:check` to validate the vendored official schema, ownership label, and package/manifest/image version alignment. Do not substitute `latest` or an older image. Verify the Dockerfile label and Release index annotation both equal `io.github.enthouan/trello-mcp`. Older artifacts without ownership metadata require a real new packaging release; never retrofit a published image.
-- Move the user-facing entries from `## Unreleased` into the new `## vX.Y.Z` section immediately below it. Leave the standing Unreleased heading in place for the next cycle. The shared check validates the format and verifies that the PRs cited by the new release have merged.
+- Move the user-facing entries from `## Unreleased` into the new `## vX.Y.Z` section immediately below it. Leave the standing Unreleased heading in place for the next cycle. Before tagging, confirm the cited PRs have merged.
 - Update docs only when release behavior or supported commands changed.
 - If the release adds, removes, renames, or materially changes public MCP tools
   or Trello endpoint coverage, check `docs/api-coverage.md` and update the
