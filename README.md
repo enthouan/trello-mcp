@@ -302,7 +302,9 @@ Leave unused selectors unset. Blank entries and unknown names fail startup.
 Disabling every selected tool starts the server with an empty `tools/list`.
 Direct calls to excluded or unknown names receive a top-level JSON-RPC error
 with code `-32602` and message `Tool not found`. HTTP authentication, Trello
-permissions, and the attachment upload root still apply.
+permissions, and the attachment upload root still apply. At the default log
+level, each process writes its selected tool names to stderr at startup.
+See [Read the startup catalog](docs/operations.md#read-the-startup-catalog).
 
 ## Live Trello Smoke Tests
 

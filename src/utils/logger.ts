@@ -39,6 +39,24 @@ export const LOGGER_REDACTION_PATHS = [
   "*.request.query",
 ];
 
+const redact = { paths: LOGGER_REDACTION_PATHS, remove: true };
+
+export function createStartupLogger(
+  level: Config["LOG_LEVEL"],
+  destinationStream?: pino.DestinationStream,
+): Logger {
+  return pino(
+    {
+      level,
+      redact,
+      base: null,
+      formatters: { level: (label) => ({ level: label }) },
+      timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
+    },
+    destinationStream ?? pino.destination({ dest: 2, sync: true }),
+  );
+}
+
 export function createLogger(
   config: LoggerConfig,
   destinationStream?: pino.DestinationStream,
@@ -49,10 +67,7 @@ export function createLogger(
   return pino(
     {
       level: config.LOG_LEVEL,
-      redact: {
-        paths: [...LOGGER_REDACTION_PATHS],
-        remove: true,
-      },
+      redact,
     },
     destinationStream ?? pino.destination(destinationFd),
   );
