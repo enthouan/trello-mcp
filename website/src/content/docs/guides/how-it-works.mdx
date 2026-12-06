@@ -39,12 +39,12 @@ invocation:
    `TRELLO_API_KEY` and `TRELLO_TOKEN`, transport choice, port, logging level,
    attachment root, and rate-limit and retry settings. Before either transport
    starts, the server resolves the enabled and disabled tool names against its
-   built-in catalog. Invalid configuration stops startup.
+   built-in catalog. Invalid entries stop startup. A valid selection can be empty.
 2. **Establish an MCP connection.** Before invoking a tool, the client
    initializes either a child process over `stdio` or an HTTP session at `/mcp`,
    then requests the tool catalog and chooses a named tool. Only selected
-   definitions are registered, so an excluded tool has no advertised schema
-   and a direct call to it fails before the handler runs.
+   definitions are registered. Calling an excluded or unknown name returns
+   the top-level JSON-RPC error `-32602` (`Tool not found`) before a handler runs.
 3. **Validate tool input.** Each registered tool has a Zod input schema. Empty
    IDs, missing required values, unsupported enums, malformed URLs, and invalid
    field-specific combinations fail before a Trello request is sent. A
@@ -63,7 +63,7 @@ invocation:
 7. **Return an MCP result.** Tool results remain JSON-serializable and are
    returned as formatted JSON in MCP text content. Known validation,
    authentication, permission, not-found, rate-limit, and Trello API failures
-   are mapped to MCP errors.
+   are reported in the tool result with `isError: true`.
 8. **Record safe diagnostics.** Each invocation receives a request ID and tool
    logger with duration and error-type metadata. Tool failures use a fixed log
    message and retain only safe status and resource-type details. Logger

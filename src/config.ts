@@ -113,24 +113,14 @@ const ConfigSchema = EnvironmentSchema.refine(
     message:
       "A non-loopback HTTP bind requires MCP_AUTH_TOKEN. Set a bearer token, use HOST=127.0.0.1, or explicitly set ALLOW_UNAUTHENTICATED_EXPOSURE=true if access is secured elsewhere.",
   },
-).transform(
-  ({ TRELLO_ENABLED_TOOLS, TRELLO_DISABLED_TOOLS, ...config }, ctx) => {
-    const tools = allTools.filter(
-      ({ name }) =>
-        (!TRELLO_ENABLED_TOOLS || TRELLO_ENABLED_TOOLS.has(name)) &&
-        !TRELLO_DISABLED_TOOLS?.has(name),
-    );
-    if (tools.length === 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["TRELLO_DISABLED_TOOLS"],
-        message:
-          "No tools remain. Adjust TRELLO_DISABLED_TOOLS or TRELLO_ENABLED_TOOLS to expose at least one tool.",
-      });
-    }
-    return { ...config, tools };
-  },
-);
+).transform(({ TRELLO_ENABLED_TOOLS, TRELLO_DISABLED_TOOLS, ...config }) => ({
+  ...config,
+  tools: allTools.filter(
+    ({ name }) =>
+      (!TRELLO_ENABLED_TOOLS || TRELLO_ENABLED_TOOLS.has(name)) &&
+      !TRELLO_DISABLED_TOOLS?.has(name),
+  ),
+}));
 
 export type Config = z.infer<typeof ConfigSchema>;
 

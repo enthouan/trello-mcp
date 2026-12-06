@@ -186,17 +186,22 @@ Separate names with commas. Names are case-sensitive. Surrounding whitespace
 and duplicate names are ignored, and discovery keeps the order of the built-in
 catalog. Both lists must contain only known names. Wildcards, aliases, blank
 entries (including a trailing comma), and empty or whitespace-only values
-fail validation. Remove the variable entirely to unset it. If no tools would
-remain, startup fails before stdio connects or HTTP starts listening.
+fail validation and stop startup. Remove the variable entirely to unset it.
+Disabling every selected tool is valid. For example, setting both variables
+to `board_lists` starts a server that initializes normally and returns
+`{"tools":[]}` from `tools/list`. The usual Trello credentials and HTTP
+access controls are still required where applicable.
 
 For Compose, put the assignments in the project's `.env` file or export them
 from the shell running Compose. Recreate the service with `docker compose up -d`
 after changing them. Restart a direct server or relaunch its stdio child, then
 reconnect the MCP client. Each instance uses one fixed selection across its
 sessions. Run separate instances to give different workflows different tools.
-Excluded tools are unavailable even by direct call. Trello still enforces
-member and token permissions, and local uploads still require
-`TRELLO_ATTACHMENT_UPLOAD_ROOT`.
+Calling an excluded or unknown name returns a top-level JSON-RPC error with
+code `-32602` and message `Tool not found` before any Trello request.
+For selected tools, input validation, Trello permission or API failures, and
+the local attachment upload gate continue to report tool results with
+`isError: true`.
 
 ## Local attachment uploads
 
