@@ -414,13 +414,14 @@ the public registries. It extracts the reviewed section and appends installation
 and verification details using the release identities.
 
 ```bash
+release_dir=$(mktemp -d) && (
 set -euo pipefail
 tag="v$version"
 repo=enthouan/trello-mcp
 test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$revision"
 corepack pnpm image:verify --version "$version" --revision "$revision" --digest "$digest"
 
-notes_file=$(mktemp)
+notes_file="$release_dir/candidate.md"
 git show "$tag:CHANGELOG.md" | awk -v heading="## $tag" '
   /^## / { selected = ($0 == heading); if (selected) matches++; next }
   selected { print; if (NF) content = 1 }
@@ -461,7 +462,9 @@ cat >> "$notes_file" <<EOF
 
 Start the server and confirm the connected Trello account. [Verify through MCP](https://trello-mcp.com/getting-started/docker/#verify-through-mcp)
 EOF
-cat "$notes_file"
+mv "$notes_file" "$release_dir/$tag-$revision.md"
+cat "$release_dir/$tag-$revision.md"
+)
 ```
 
 Review the rendered notes before publishing. Create the release from its
@@ -471,6 +474,13 @@ uploaded files before recording the URL. If publication was interrupted, read
 back the existing release before retrying.
 
 ```bash
+(
+set -euo pipefail
+repo=enthouan/trello-mcp
+tag="v$version"
+notes_file="$release_dir/$tag-$revision.md"
+test -s "$notes_file"
+test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$revision"
 gh release create "$tag" --repo "$repo" --verify-tag --title "$tag" --notes-file "$notes_file"
 gh api "repos/$repo/releases/tags/$tag" |
   jq -e --arg tag "$tag" --rawfile notes "$notes_file" '
@@ -478,6 +488,7 @@ gh api "repos/$repo/releases/tags/$tag" |
     select(.tag_name == $tag and .name == $tag and .draft == false
       and .prerelease == false and .assets == [] and .zipball_url and .tarball_url
       and ((.body | prose) == ($notes | prose))) | .html_url'
+)
 ```
 
 ## Recovery without rebuilding artifacts
