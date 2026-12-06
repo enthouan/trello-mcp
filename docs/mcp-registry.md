@@ -399,6 +399,87 @@ production OIDC publication succeeded. Do not call the release complete or
 close its tracking issue until that evidence exists. Close a broader milestone
 only when its other acceptance criteria and issues are also complete.
 
+## Create the GitHub Release
+
+Use the [shared release example](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/references/release-notes-example.md)
+after the stable tag's image and official Registry checks pass. In Bash, set
+`version` (without `v`), `revision` (the full commit SHA), and `digest` (the GHCR
+index digest) from the verified tag run. Set `hub_status` to `verified` when the
+[Docker Hub publication checks](dockerhub.md#release-and-verification) confirm the
+public exact tag has the same digest. Use `pending` while that copy awaits
+verification, or `disabled` for a release without Docker Hub publication.
+
+Render the notes in the tagged checkout. This step reads local metadata and
+the public registries. It extracts the reviewed section and appends installation
+and verification details using the release identities.
+
+```bash
+set -euo pipefail
+tag="v$version"
+repo=enthouan/trello-mcp
+test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$revision"
+corepack pnpm image:verify --version "$version" --revision "$revision" --digest "$digest"
+
+notes_file=$(mktemp)
+git show "$tag:CHANGELOG.md" | awk -v heading="## $tag" '
+  /^## / { selected = ($0 == heading); if (selected) matches++; next }
+  selected { print; if (NF) content = 1 }
+  END { if (matches != 1 || !content) exit 1 }
+' > "$notes_file"
+
+cat >> "$notes_file" <<EOF
+
+### Installation
+
+Pull the verified GHCR image for \`linux/amd64\` or \`linux/arm64\`.
+
+\`\`\`sh
+docker pull ghcr.io/$repo:$version
+\`\`\`
+
+To build from [tagged source](https://github.com/$repo/tree/$tag), follow [Local stdio](https://trello-mcp.com/getting-started/stdio/).
+
+[Docker Compose](https://trello-mcp.com/getting-started/docker/) · [Set up your MCP client](https://trello-mcp.com/getting-started/clients/)
+EOF
+case "$hub_status" in
+  verified)
+    curl --fail --silent --show-error "https://hub.docker.com/v2/repositories/$repo/tags/$version" |
+      jq -e --arg digest "$digest" '.digest == $digest' > /dev/null
+    printf '\nAlso available as `docker.io/%s:%s`. [Docker Hub](https://hub.docker.com/r/%s)\n' "$repo" "$version" "$repo"
+    ;;
+  pending)  printf '\nPublication of this version to [Docker Hub](https://hub.docker.com/r/%s) is pending verification.\n' "$repo" ;;
+  disabled) ;;
+  *) echo "Expected verified, pending, or disabled for hub_status." >&2; exit 1 ;;
+esac >> "$notes_file"
+cat >> "$notes_file" <<EOF
+
+### Verification
+
+- GHCR image digest: \`$digest\`
+- Source tag: [$tag](https://github.com/$repo/tree/$tag)
+- Source commit: [$revision](https://github.com/$repo/commit/$revision)
+
+Start the server and confirm the connected Trello account. [Verify through MCP](https://trello-mcp.com/getting-started/docker/#verify-through-mcp)
+EOF
+cat "$notes_file"
+```
+
+Review the rendered notes before publishing. Create the release from its
+existing tag and supply only the notes file. GitHub provides the ZIP and tarball
+source links. Check the public release body, exact title and tag, and zero
+uploaded files before recording the URL. If publication was interrupted, read
+back the existing release before retrying.
+
+```bash
+gh release create "$tag" --repo "$repo" --verify-tag --title "$tag" --notes-file "$notes_file"
+gh api "repos/$repo/releases/tags/$tag" |
+  jq -e --arg tag "$tag" --rawfile notes "$notes_file" '
+    def prose: gsub("\r\n"; "\n") | sub("^\n+"; "") | sub("\n+$"; "");
+    select(.tag_name == $tag and .name == $tag and .draft == false
+      and .prerelease == false and .assets == [] and .zipball_url and .tarball_url
+      and ((.body | prose) == ($notes | prose))) | .html_url'
+```
+
 ## Recovery without rebuilding artifacts
 
 - **Registry entry exists; exact image is missing:** stop and investigate the

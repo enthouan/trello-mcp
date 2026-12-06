@@ -41,9 +41,10 @@ Then choose the target version from the current `package.json`, `CHANGELOG.md`,
 existing tags, merged work, and semver impact. Stop if the target `vX.Y.Z` tag
 or GitHub release already exists.
 
-If the release maps to a GitHub milestone or roadmap slice, confirm that there
-are no open milestone issues and that related project items are in a completed
-state before preparing the PR.
+If the release maps to a GitHub milestone or roadmap slice, identify which
+issues belong to this version. Require delivery issues to be complete before
+tagging. Keep publication and verification issues open until their evidence is
+available. A patch can share its milestone with future work.
 
 ## Prepare The Release PR
 
@@ -60,7 +61,7 @@ Make the smallest release metadata change:
 - Set `package.json` `version` to `X.Y.Z`.
 - Set `server.json` `version` to `X.Y.Z` and its OCI identifier to `ghcr.io/enthouan/trello-mcp:X.Y.Z`. Preserve `TRANSPORT=stdio`, the independent/community disclaimer, and both required secret Trello inputs without values.
 - Run `corepack pnpm registry:check` to validate the vendored official schema, ownership label, and package/manifest/image version alignment. Do not substitute `latest` or an older image. Verify the Dockerfile label and Release index annotation both equal `io.github.enthouan/trello-mcp`. Older artifacts without ownership metadata require a real new packaging release; never retrofit a published image.
-- Move the user-facing entries from `## Unreleased` into the new `## vX.Y.Z` section immediately below it. Leave the standing Unreleased heading in place for the next cycle. Before tagging, confirm the cited PRs have merged.
+- Move the user-facing entries from `## Unreleased` into the new `## vX.Y.Z` section immediately below it. Leave the standing Unreleased heading in place for the next cycle. Link relevant published guides by name and end each change bullet with its contributing PRs. Before tagging, confirm those PRs have merged.
 - Update docs only when release behavior or supported commands changed.
 - If the release adds, removes, renames, or materially changes public MCP tools
   or Trello endpoint coverage, check `docs/api-coverage.md` and update the
@@ -81,6 +82,10 @@ corepack pnpm test
 corepack pnpm registry:check
 corepack pnpm exec vitest run tests/mcp-registry.test.ts tests/container-health.test.ts tests/workflow-actions.test.ts
 ```
+
+Check the documented [local stdio source build](https://trello-mcp.com/getting-started/stdio/)
+and client initialization from a clean archive of the candidate. After publication,
+check the same installation path from GitHub's automatic tagged source download.
 
 Use `corepack pnpm test:coverage` if the release prep includes core behavior,
 tool registration, error handling, or CI/release workflow changes.
@@ -229,21 +234,11 @@ If any publish step fails, report the failed step and sanitized error before
 trying manual repair. Prefer a follow-up PR for workflow fixes; never repush
 the same release tag. Follow Registry Recovery below when GHCR succeeded.
 
-Create the GitHub Release only after the tag policy, GHCR image checks, and
-exact official Registry payload verification pass. Use the title `vX.Y.Z` exactly, without `release` or any other suffix,
-and use that tag's changelog section as the notes.
-
-```bash
-version=X.Y.Z
-notes_file=$(mktemp)
-git show "v${version}:CHANGELOG.md" | awk -v heading="## v${version}" \
-  '$0 == heading {selected=1; next} selected && /^## / {exit} selected {print}' > "$notes_file"
-test -s "$notes_file" &&
-  gh release create "v${version}" --repo enthouan/trello-mcp --title "v${version}" \
-    --notes-file "$notes_file"
-gh release view "v${version}" --repo enthouan/trello-mcp \
-  --json tagName,name,isDraft,isPrerelease,publishedAt,url
-```
+After the tag policy, GHCR image checks, and exact official Registry payload
+verification pass, follow [Create the GitHub Release](../../../docs/mcp-registry.md#create-the-github-release).
+Use the tagged changelog section and append Installation and Verification.
+Publish the verified notes under the exact tag title with zero uploaded assets.
+Record the Docker Hub status independently of the primary release.
 
 Finish with the PR URL, tag and exact commit, image and Registry job URLs,
 verified GHCR tags and digest, exact public Registry API URL and matching active
