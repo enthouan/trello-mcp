@@ -3,7 +3,6 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Config } from "./config.js";
 import { TrelloClient } from "./trello/client.js";
-import { allTools } from "./trello/tools.js";
 import type { Logger } from "./utils/logger.js";
 import { registerTool, type ToolDefinition } from "./utils/tool.js";
 
@@ -52,7 +51,7 @@ export function createServer(
     version: packageJson.version,
   });
   const trello = options.trello ?? createTrelloClient(config, logger);
-  const tools = allTools;
+  const tools = config.tools;
 
   for (const tool of tools) {
     registerTool(mcp, tool, { trello, logger });

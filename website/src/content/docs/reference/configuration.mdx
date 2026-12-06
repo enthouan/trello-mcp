@@ -40,6 +40,7 @@ without opening an HTTP listener. The MCP client checks protocol responsiveness.
 | `MCP_ALLOWED_ORIGINS` | Not used. | Allows additional exact browser origins. | Forwarded. |
 | `ALLOW_UNAUTHENTICATED_EXPOSURE` | Not used. | Permits a tokenless non-loopback bind when explicitly enabled. | Forwarded, default `false`. |
 | `TRELLO_ATTACHMENT_UPLOAD_ROOT` | May point to an absolute path on the local machine. | May point to an absolute path on the server. | Not forwarded or mounted by the checked-in files. An override is required. |
+| `TRELLO_ENABLED_TOOLS`, `TRELLO_DISABLED_TOOLS` | Set in the child's environment. | Set once for all sessions. | Both forwarded when supplied. |
 | Rate-limit and retry variables | Supported. | Supported. | Forwarded with their defaults. |
 | `LOG_LEVEL` | Supported; logs go to stderr to keep stdout protocol-only. | Supported. | Forwarded with the `info` default. |
 | `TRELLO_MCP_HOST_BIND_IP`, `TRELLO_MCP_HOST_PORT`, `TRELLO_MCP_IMAGE_TAG`, `TRELLO_MCP_NETWORK` | Not used. | Not used. | Compose-only interpolation settings. |
@@ -166,6 +167,42 @@ your custom service environment for Docker port forwarding. The new image
 checks the container bind and requires a token
 even when the host port is published only to loopback.
 
+## Tool selection
+
+Use the public names in the [built-in tool catalog](/reference/tools/).
+With both variables unset, clients can discover and call every built-in tool.
+
+| Variable | Effect |
+| --- | --- |
+| `TRELLO_ENABLED_TOOLS` | Start with only the named tools. Omit it to start with the full catalog. |
+| `TRELLO_DISABLED_TOOLS` | Remove the named tools from that selection. It works alone and takes precedence over the enabled list. |
+
+For a board-reading instance, set just the enabled list in the server environment:
+
+```dotenv
+TRELLO_ENABLED_TOOLS=board_lists,list_cards,card_get
+```
+
+Adding `TRELLO_DISABLED_TOOLS=card_get` leaves `board_lists` and `list_cards`.
+Alternatively, setting only `TRELLO_DISABLED_TOOLS=card_delete` exposes every
+built-in tool except `card_delete`.
+
+Separate names with commas. Names are case-sensitive. Surrounding whitespace
+and duplicate names are ignored, and discovery keeps the order of the built-in
+catalog. Both lists must contain only known names. Wildcards, aliases, blank
+entries (including a trailing comma), and empty or whitespace-only values
+fail validation. Remove the variable entirely to unset it. If no tools would
+remain, startup fails before stdio connects or HTTP starts listening.
+
+For Compose, put the assignments in the project's `.env` file or export them
+from the shell running Compose. Recreate the service with `docker compose up -d`
+after changing them. Restart a direct server or relaunch its stdio child, then
+reconnect the MCP client. Each instance uses one fixed selection across its
+sessions. Run separate instances to give different workflows different tools.
+Excluded tools are unavailable even by direct call. Trello still enforces
+member and token permissions, and local uploads still require
+`TRELLO_ATTACHMENT_UPLOAD_ROOT`.
+
 ## Local attachment uploads
 
 | Variable | Required | Default | Behavior |
@@ -263,7 +300,8 @@ on port `3000` and publish it to a configurable host address and port.
 | `TRELLO_MCP_IMAGE_TAG` | `latest` | Tag appended to `ghcr.io/enthouan/trello-mcp` by `docker-compose.yml`. Not used by the local-build file. |
 | `TRELLO_MCP_NETWORK` | `trello-mcp_network` | Name of the Compose bridge network. Compose-only. |
 
-Compose forwards `TRANSPORT`, `LOG_LEVEL`, `MCP_AUTH_TOKEN`, `MCP_ALLOWED_ORIGINS`,
+Compose forwards `TRELLO_ENABLED_TOOLS`, `TRELLO_DISABLED_TOOLS`,
+`TRANSPORT`, `LOG_LEVEL`, `MCP_AUTH_TOKEN`, `MCP_ALLOWED_ORIGINS`,
 `ALLOW_UNAUTHENTICATED_EXPOSURE`, and all five rate-limit/retry variables.
 Direct-run `HOST` and `PORT` settings in `.env` do not change the container's
 `0.0.0.0:3000` listener. Use the host publication variables in the table above.
