@@ -428,6 +428,18 @@ git show "$tag:CHANGELOG.md" | awk -v heading="## $tag" '
   END { if (matches != 1 || !content) exit 1 }
 ' > "$notes_file"
 
+hub_link=" · [Docker Hub](https://hub.docker.com/r/$repo)"
+case "$hub_status" in
+  verified)
+    curl --fail --silent --show-error "https://hub.docker.com/v2/repositories/$repo/tags/$version" |
+      jq -e --arg digest "$digest" '.digest == $digest' > /dev/null
+    hub_link+=" (\`docker.io/$repo:$version\`)"
+    ;;
+  pending)  hub_link+=" (publication of this version is pending verification)" ;;
+  disabled) hub_link="" ;;
+  *) echo "Expected verified, pending, or disabled for hub_status." >&2; exit 1 ;;
+esac
+
 cat >> "$notes_file" <<EOF
 
 ### Installation
@@ -440,19 +452,7 @@ docker pull ghcr.io/$repo:$version
 
 To build from [tagged source](https://github.com/$repo/tree/$tag), follow [Local stdio](https://trello-mcp.com/getting-started/stdio/).
 
-[Docker Compose](https://trello-mcp.com/getting-started/docker/) · [Set up your MCP client](https://trello-mcp.com/getting-started/clients/)
-EOF
-case "$hub_status" in
-  verified)
-    curl --fail --silent --show-error "https://hub.docker.com/v2/repositories/$repo/tags/$version" |
-      jq -e --arg digest "$digest" '.digest == $digest' > /dev/null
-    printf '\nAlso available as `docker.io/%s:%s`. [Docker Hub](https://hub.docker.com/r/%s)\n' "$repo" "$version" "$repo"
-    ;;
-  pending)  printf '\nPublication of this version to [Docker Hub](https://hub.docker.com/r/%s) is pending verification.\n' "$repo" ;;
-  disabled) ;;
-  *) echo "Expected verified, pending, or disabled for hub_status." >&2; exit 1 ;;
-esac >> "$notes_file"
-cat >> "$notes_file" <<EOF
+[Install with Docker Compose](https://trello-mcp.com/getting-started/docker/)$hub_link · [Set up your MCP client](https://trello-mcp.com/getting-started/clients/)
 
 ### Verification
 
