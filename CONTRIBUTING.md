@@ -10,11 +10,14 @@ corepack prepare pnpm@10.34.1 --activate
 corepack pnpm install --frozen-lockfile
 corepack pnpm typecheck
 corepack pnpm lint
-corepack pnpm test:coverage
 corepack pnpm build
+corepack pnpm test:coverage
 corepack pnpm exec playwright install --with-deps chromium webkit
 corepack pnpm website:check
 ```
+
+Build before running the tests. The transport suite launches `dist/index.js`
+and intercepts Trello requests in the child process.
 
 ## Documentation website
 

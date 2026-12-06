@@ -298,9 +298,13 @@ attachment-upload requirements.
 | `TRELLO_MCP_IMAGE_TAG` | no | `latest` | Published image tag; `latest` follows `main`, `X.Y` follows the newest patch in that minor release line, and `X.Y.Z` pins to an exact release. |
 | `TRELLO_MCP_NETWORK` | no | `trello-mcp_network` | Docker Compose bridge network name. |
 
-Leave unused selectors unset. Empty entries, unknown names, or a selection
-that leaves no tools cause startup to fail. Trello permissions and the
-attachment upload root still apply to selected tools.
+Leave unused selectors unset. Blank entries and unknown names fail startup.
+Disabling every selected tool starts the server with an empty `tools/list`.
+Direct calls to excluded or unknown names receive a top-level JSON-RPC error
+with code `-32602` and message `Tool not found`. HTTP authentication, Trello
+permissions, and the attachment upload root still apply. At the default log
+level, each process writes its selected tool names to stderr at startup.
+See [Read the startup catalog](docs/operations.md#read-the-startup-catalog).
 
 ## Live Trello Smoke Tests
 

@@ -418,13 +418,14 @@ From the repository root with dependencies installed, export
 a different endpoint and supply `TRELLO_MCP_BEARER_TOKEN` for authenticated
 HTTP. The following SDK client initializes a session, checks the exact tool
 names, reads the board's lists, and verifies that an excluded read-only call
-returns a tool-not-found error. It prints only the tool names.
+rejects with the `Tool not found` protocol error. It prints only the tool names.
 
 ```bash
 node --input-type=module - "$TRELLO_MCP_BOARD_ID" "${TRELLO_MCP_URL:-http://127.0.0.1:3000/mcp}" <<'JS'
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 
 const [, , boardId, endpoint] = process.argv;
 assert.ok(boardId, "Set TRELLO_MCP_BOARD_ID to a board you can read");
@@ -440,9 +441,11 @@ try {
   assert.deepEqual(names, ["board_lists", "card_get", "list_cards"]);
   const selected = await client.callTool({ name: "board_lists", arguments: { boardId } });
   assert.ok(!selected.isError, "board_lists failed");
-  const excluded = await client.callTool({ name: "auth_whoami", arguments: {} });
-  assert.equal(excluded.isError, true);
-  assert.match(excluded.content[0].text, /Tool auth_whoami not found/);
+  await assert.rejects(
+    client.callTool({ name: "auth_whoami", arguments: {} }),
+    (error) => error instanceof McpError && error.code === ErrorCode.InvalidParams
+      && error.message === "MCP error -32602: Tool not found",
+  );
   console.log(names.join(", "));
 } finally {
   try {
@@ -480,9 +483,9 @@ curl http://127.0.0.1:3000/readyz
 
 - **The process cannot start:** use absolute paths to `node` and
   `dist/index.js`, then rebuild with `corepack pnpm build`.
-- **The client connects but shows no tools:** confirm `TRANSPORT=stdio` for a
-  child process or use the exact `/mcp` path for HTTP, then restart or reload the
-  client.
+- **The client connects but shows no tools:** check the server's tool selectors.
+  Disabling every selected name intentionally returns an empty list. If you
+  expected tools, confirm the transport and endpoint, then reload the client.
 - **HTTP returns `401 unauthorized`:** set the client bearer variable to the
   exact value of the server's `MCP_AUTH_TOKEN`, or remove both settings for a
   direct Node deployment intentionally bound to loopback without a token.

@@ -70,7 +70,39 @@ read-only `auth_whoami` tool to confirm the expected Trello member, then
 `auth_token_info` to inspect the token owner, expiration, and permissions.
 
 On a reduced catalog, choose a read-only tool available to that instance.
+When all selected tools are disabled, initialization and `tools/list` still
+succeed. The empty array confirms the selection. Checking Trello access
+requires an instance with an appropriate read tool enabled.
 See [Troubleshooting](/guides/troubleshooting/) when one of those boundaries fails.
+
+### Read the startup catalog
+
+When stdio connects or the HTTP listener binds successfully, the process writes
+one newline-delimited JSON `server_ready` record to stderr before serving MCP
+requests. This record came from an HTTP process with three tools enabled.
+
+```json
+{"level":"info","timestamp":"2026-12-06T11:11:43.372Z","event":"server_ready","server":"trello-mcp","version":"1.0.5","transport":"http","tool_count":3,"tools":["board_lists","card_get","list_cards"]}
+```
+
+`timestamp` is UTC. The `tools` array lists every effective public name in
+alphabetical order. To compare it with a client, collect every `tools/list`
+page by following `nextCursor`, sort the discovered names, and compare the
+array and its length with `tools` and `tool_count`. Opening another HTTP
+session, listing tools again, or making a call does not repeat the event.
+
+A nonempty catalog logs at `info`, including when filtered. An empty catalog
+logs at `warn` with `"tool_count":0` and `"tools":[]`. Both are visible at the
+default `LOG_LEVEL=info`. A higher threshold suppresses records below that
+level, and `silent` suppresses readiness entirely. Readiness confirms local
+transport setup. Verifying Trello credentials requires a separate upstream call.
+
+Invalid selectors produce a `configuration_error` record on stderr before the
+process exits. Its `issues` array identifies each `setting`, the one-based
+`position` in its comma-separated value, and the `reason` (`blank` or
+`unknown`). Configuration failures are reported even at `LOG_LEVEL=silent`.
+Ordinary HTTP request and shutdown logs continue to use stdout. All stdio
+logs use stderr.
 
 ## Change which tools clients can use
 

@@ -1,65 +1,85 @@
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { ToolSchema } from "@modelcontextprotocol/sdk/types.js";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  inspectDiscovery,
+  validateProtocolStdout,
+} from "../scripts/lib/mcp-discovery.js";
 import { allTools } from "../src/trello/tools.js";
+import {
+  args,
+  bearer,
+  credentials,
+  launchServer,
+  origin,
+  reservePort,
+} from "./fixtures/transport.js";
 
-const args = ["--import", "tsx", "src/index.ts"];
-const mockArgs = ["--import", "./tests/fixtures/transport-fetch.mjs", ...args];
-const credentials = {
-  TRELLO_API_KEY: "fixture-key",
-  TRELLO_TOKEN: "fixture-token",
-};
-const clientInfo = { name: "transport-test", version: "1.0.0" };
 const cardId = "64b000000000000000000001";
-const enabled = "board_lists,list_cards,card_get";
-const enabledNames = ["board_lists", "card_get", "list_cards"];
+const version = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).version as string;
+const inventory = allTools.map(({ name, description, inputSchema }) =>
+  ToolSchema.parse({
+    name,
+    description,
+    execution: { taskSupport: "forbidden" },
+    inputSchema: z.toJSONSchema(inputSchema, {
+      io: "input",
+      target: "draft-7",
+    }),
+  }),
+);
+const A = "board_lists";
+const B = "auth_whoami";
 
-function upstreamCounter() {
-  const dir = mkdtempSync(join(tmpdir(), "trello-mcp-transport-"));
-  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  const path = join(dir, "calls");
-  writeFileSync(path, "");
-  return { path, count: () => statSync(path).size };
+function events(output: string, event: string): Record<string, unknown>[] {
+  // A pipe read can end in the middle of a record. Only parse complete lines.
+  return output
+    .split("\n")
+    .slice(0, -1)
+    .map((line) => JSON.parse(line))
+    .filter((record) => record.event === event);
 }
 
-async function openStdio(env: Record<string, string> = {}) {
-  const upstream = upstreamCounter();
-  const client = new Client(clientInfo);
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: mockArgs,
-    env: {
-      ...credentials,
-      TRANSPORT: "stdio",
-      LOG_LEVEL: "debug",
-      FIXTURE_FETCH_COUNT: upstream.path,
-      ...env,
-    },
-    stderr: "pipe",
+function runStartup(env: NodeJS.ProcessEnv, argv: string[] = args) {
+  return spawnSync(process.execPath, argv, {
+    env: { ...credentials, ...env },
+    encoding: "utf8",
+    timeout: 10000,
   });
-  let logs = "";
-  transport.stderr?.on("data", (chunk) => {
-    logs += chunk;
-  });
-  const protocolErrors: Error[] = [];
-  client.onerror = (error) => protocolErrors.push(error);
-  onTestFinished(async () => {
-    await client.close();
-    expect(protocolErrors).toEqual([]);
-    for (const secret of Object.values(credentials)) {
-      expect(logs).not.toContain(secret);
-    }
-  });
-  await client.connect(transport);
-  return { client, upstream, logs: () => logs };
 }
+const selected = inventory.filter(({ name }) => name === A || name === B);
+const cases = [
+  { label: "default", selectors: {}, expected: inventory },
+  {
+    label: "allow only",
+    selectors: { TRELLO_ENABLED_TOOLS: `${A},${B}` },
+    expected: selected,
+  },
+  {
+    label: "disable only",
+    selectors: { TRELLO_DISABLED_TOOLS: B },
+    expected: inventory.filter(({ name }) => name !== B),
+  },
+  {
+    label: "partial overlap",
+    selectors: { TRELLO_ENABLED_TOOLS: `${A},${B}`, TRELLO_DISABLED_TOOLS: B },
+    expected: selected.filter(({ name }) => name === A),
+  },
+  {
+    label: "full overlap",
+    selectors: { TRELLO_ENABLED_TOOLS: A, TRELLO_DISABLED_TOOLS: A },
+    expected: [],
+  },
+] satisfies {
+  label: string;
+  selectors: Record<string, string>;
+  expected: typeof inventory;
+}[];
 
 async function expectSelectedCalls(client: Client) {
   const card = { id: cardId, name: "Fixture card" };
@@ -80,210 +100,251 @@ async function expectSelectedCalls(client: Client) {
   }
 }
 
-async function expectExcluded(
-  client: Client,
-  name: string,
-  args: Record<string, string>,
-) {
-  const result = await client.callTool({ name, arguments: args });
-  expect(result).toMatchObject({
-    isError: true,
-    content: [
-      { type: "text", text: expect.stringContaining(`Tool ${name} not found`) },
-    ],
-  });
-}
+describe.each(["stdio", "http"] as const)("%s compiled transport", (mode) => {
+  it.each(cases)(
+    "serves the $label catalog",
+    async ({ selectors, expected }) => {
+      const server = await launchServer(mode, selectors);
+      const ready = await vi.waitFor(
+        () => {
+          const records = events(server.stderr(), "server_ready");
+          expect(records).toHaveLength(1);
+          return records[0];
+        },
+        { timeout: 10000 },
+      );
+      if (mode === "stdio") expect(server.stdout()).toBe("");
+      const session = await server.connect();
+      expect(session.client.getServerCapabilities()?.tools).toBeDefined();
+      const { tools } = await inspectDiscovery(
+        session.client,
+        expected,
+        version,
+      );
+      const names = tools.map(({ name }) => name);
+      expect(names).toEqual(expected.map(({ name }) => name));
+      expect(ready).toMatchObject({
+        timestamp: expect.any(String),
+        level: names.length ? "info" : "warn",
+        event: "server_ready",
+        server: "trello-mcp",
+        version,
+        transport: mode,
+        tool_count: names.length,
+        tools: [...names].sort(),
+      });
+      expect(z.iso.datetime().safeParse(ready?.timestamp).success).toBe(true);
+      expect(server.calls()).toBe(0);
+      if (names.includes(B)) {
+        const result = await session.client.callTool({
+          name: B,
+          arguments: {},
+        });
+        expect(result).toEqual({
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(
+                { id: "member1", username: "fixture-member" },
+                null,
+                2,
+              ),
+            },
+          ],
+        });
+        expect(server.calls()).toBe(1);
+      } else {
+        await session.expectExcluded(B);
+      }
+      await session.expectExcluded("made_up_tool");
+      if (tools.length === 0)
+        await session.expectExcluded(A, { boardId: "board1" });
+      if (session.http) {
+        const second = await server.connect();
+        expect(second.http?.sessionId).toBeTruthy();
+        expect(second.http?.sessionId).not.toBe(session.http.sessionId);
+        expect(
+          (await inspectDiscovery(second.client, expected, version)).tools,
+        ).toEqual(tools);
+        await second.http?.terminateSession();
+        await session.http.terminateSession();
+      }
+      await server.stop();
+      expect(events(server.stderr(), "server_ready")).toEqual([ready]);
+      expect(events(server.stdout(), "server_ready")).toEqual([]);
+      if (mode === "stdio")
+        validateProtocolStdout(Buffer.from(server.stdout()));
+    },
+    20000,
+  );
 
-async function reservePort() {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  if (!address || typeof address === "string")
-    throw new Error("Expected a TCP port");
-  return { server, port: String(address.port) };
-}
+  const pasted = "pasted-selector-secret";
+  function expectInvalid(selectors: Record<string, string>, issues: unknown[]) {
+    const result = runStartup({
+      TRANSPORT: mode,
+      MCP_AUTH_TOKEN: bearer,
+      LOG_LEVEL: "silent",
+      ...selectors,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr.endsWith("\n")).toBe(true);
+    expect(events(result.stderr, "configuration_error")).toEqual([
+      expect.objectContaining({ level: "error", issues }),
+    ]);
+    expect(events(result.stderr, "server_ready")).toEqual([]);
+    for (const secret of [...Object.values(credentials), bearer, pasted]) {
+      expect(result.stdout + result.stderr).not.toContain(secret);
+    }
+  }
+
+  describe.each(["TRELLO_ENABLED_TOOLS", "TRELLO_DISABLED_TOOLS"])(
+    "%s",
+    (setting) => {
+      it.each([
+        { value: "", position: 1, reason: "blank" },
+        { value: "  ", position: 1, reason: "blank" },
+        { value: "card_get,  ,board_lists", position: 2, reason: "blank" },
+        { value: `card_get,${pasted}`, position: 2, reason: "unknown" },
+      ])(
+        "reports invalid entry %# as $reason at position $position",
+        ({ value, position, reason }) => {
+          expectInvalid({ [setting]: value }, [{ setting, position, reason }]);
+        },
+      );
+    },
+  );
+  it("reports all invalid entries across both selectors", () => {
+    expectInvalid(
+      {
+        TRELLO_ENABLED_TOOLS: `${credentials.TRELLO_TOKEN},board_lists,`,
+        TRELLO_DISABLED_TOOLS: `,${credentials.TRELLO_TOKEN}`,
+      },
+      [
+        { setting: "TRELLO_ENABLED_TOOLS", position: 1, reason: "unknown" },
+        { setting: "TRELLO_ENABLED_TOOLS", position: 3, reason: "blank" },
+        { setting: "TRELLO_DISABLED_TOOLS", position: 1, reason: "blank" },
+        { setting: "TRELLO_DISABLED_TOOLS", position: 2, reason: "unknown" },
+      ],
+    );
+  });
+});
 
 it("reports how to fix a tokenless non-loopback bind at startup", () => {
-  const result = spawnSync(process.execPath, args, {
-    env: { ...credentials, HOST: "192.0.2.1" },
-    encoding: "utf8",
-    timeout: 15000,
-  });
+  const result = runStartup({ HOST: "192.0.2.1" });
   expect(result.status).toBe(1);
-  expect(result.stdout).toContain("MCP_AUTH_TOKEN");
-  expect(result.stdout).toContain("HOST=127.0.0.1");
-  expect(result.stdout).toContain("ALLOW_UNAUTHENTICATED_EXPOSURE=true");
-}, 20000);
+  expect(result.stderr).toContain("MCP_AUTH_TOKEN");
+  expect(result.stderr).toContain("HOST=127.0.0.1");
+  expect(result.stderr).toContain("ALLOW_UNAUTHENTICATED_EXPOSURE=true");
+});
+
+it("reports a failed listener without announcing readiness", async () => {
+  const result = runStartup({ HOST: "127.0.0.1", PORT: await reservePort() });
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(JSON.parse(result.stderr)).toMatchObject({
+    level: "error",
+    code: "EADDRINUSE",
+    msg: "fatal startup error",
+  });
+  expect(events(result.stderr, "server_ready")).toEqual([]);
+  expect(events(result.stderr, "configuration_error")).toEqual([]);
+});
 
 it.each([
-  {
-    catalog: "default",
-    selectors: {},
-    names: allTools.map(({ name }) => name),
-    excluded: "unknown_tool",
-  },
-  {
-    catalog: "reduced",
-    selectors: { TRELLO_ENABLED_TOOLS: enabled },
-    names: enabledNames,
-    excluded: "card_delete",
-  },
+  { LOG_LEVEL: "warn", TRELLO_ENABLED_TOOLS: B },
+  { LOG_LEVEL: "error", TRELLO_ENABLED_TOOLS: A, TRELLO_DISABLED_TOOLS: A },
 ])(
-  "serves the $catalog catalog on the configured IPv6 bind across authenticated sessions",
-  async ({ selectors, names, excluded }) => {
-    // Occupy the IPv4 port so ignoring HOST and listening on all interfaces fails.
-    const { server, port } = await reservePort();
-    const origin = "https://console.example";
-    const token = "fixture-http-token";
-    const authorization = `Bearer ${token}`;
-    const endpoint = new URL(`http://[::1]:${port}/mcp`);
-    const upstream = upstreamCounter();
-    const child = spawn(process.execPath, mockArgs, {
-      env: {
-        ...credentials,
-        HOST: "::1",
-        PORT: port,
-        MCP_AUTH_TOKEN: token,
-        MCP_ALLOWED_ORIGINS: origin,
-        ALLOW_UNAUTHENTICATED_EXPOSURE: "true",
-        ...selectors,
-        FIXTURE_FETCH_COUNT: upstream.path,
-      },
-      stdio: "ignore",
-    });
-    const exited = once(child, "exit");
-    const client = new Client(clientInfo);
-    const second = new Client(clientInfo);
-    const transport = new StreamableHTTPClientTransport(endpoint, {
-      requestInit: { headers: { authorization, origin } },
-    });
-
-    try {
-      await vi.waitFor(
-        async () => {
-          expect((await fetch(new URL("/readyz", endpoint))).status).toBe(200);
-        },
-        { timeout: 15000 },
-      );
-      await client.connect(transport);
-      const sessionId = transport.sessionId;
-      if (!sessionId) throw new Error("Server did not issue an MCP session ID");
-
-      for (const method of ["POST", "GET", "DELETE"]) {
-        const response = await fetch(endpoint, {
-          method,
-          headers: {
-            "mcp-session-id": sessionId,
-            authorization,
-            origin: "https://other.example",
-          },
-        });
-        expect(response.status).toBe(403);
-      }
-      const unauthorized = await fetch(endpoint, {
-        method: "DELETE",
-        headers: { "mcp-session-id": sessionId, origin },
-      });
-      expect(unauthorized.status).toBe(401);
-      expect(unauthorized.headers.get("www-authenticate")).toBe("Bearer");
-
-      const { tools } = await client.listTools();
-      const baseline = await openStdio();
-      const defaults = (await baseline.client.listTools()).tools;
-      expect(tools.map(({ name }) => name)).toEqual(names);
-      expect(tools).toEqual(
-        defaults.filter(({ name }) => names.includes(name)),
-      );
-      const secondTransport = new StreamableHTTPClientTransport(endpoint, {
-        requestInit: { headers: { authorization, origin } },
-      });
-      await second.connect(secondTransport);
-      expect(secondTransport.sessionId).toBeTruthy();
-      expect(secondTransport.sessionId).not.toBe(sessionId);
-      expect((await second.listTools()).tools).toEqual(tools);
-      await expectSelectedCalls(client);
-      expect(upstream.count()).toBe(3);
-      await expectExcluded(client, excluded, { cardId });
-      await expectExcluded(second, excluded, { cardId });
-      expect(upstream.count()).toBe(3);
-      await secondTransport.terminateSession();
-      expect(transport.sessionId).toBe(sessionId);
-      await transport.terminateSession();
-      const ended = await fetch(endpoint, {
-        method: "DELETE",
-        headers: { "mcp-session-id": sessionId, authorization },
-      });
-      expect(ended.status).toBe(404);
-    } finally {
-      await second.close();
-      await client.close();
-      child.kill();
-      await exited;
-      await server[Symbol.asyncDispose]();
-    }
+  "filters readiness at LOG_LEVEL=$LOG_LEVEL",
+  async (env) => {
+    const server = await launchServer("stdio", env);
+    const { client } = await server.connect();
+    await client.listTools();
+    await server.stop();
+    expect(events(server.stderr(), "server_ready")).toEqual([]);
   },
-  30000,
+  15000,
 );
+
+it("imports the compiled entrypoint without starting the process", () => {
+  const result = runStartup({}, [
+    "--input-type=module",
+    "-e",
+    'await import("./dist/index.js")',
+  ]);
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toBe("");
+});
+
+it("keeps bearer, origin, and session checks on an empty HTTP catalog", async () => {
+  const server = await launchServer("http", {
+    TRELLO_ENABLED_TOOLS: A,
+    TRELLO_DISABLED_TOOLS: A,
+    ALLOW_UNAUTHENTICATED_EXPOSURE: "true",
+  });
+  const { http } = await server.connect();
+  const id = http?.sessionId;
+  if (!id || !server.endpoint) throw new Error("Expected an HTTP session");
+  const headers = { "mcp-session-id": id, authorization: `Bearer ${bearer}` };
+  for (const method of ["POST", "GET", "DELETE"]) {
+    const response = await fetch(server.endpoint, {
+      method,
+      headers: { ...headers, origin: "https://other.example" },
+    });
+    expect(response.status).toBe(403);
+  }
+  const unauthorized = await fetch(server.endpoint, {
+    method: "DELETE",
+    headers: { "mcp-session-id": id, origin },
+  });
+  expect(unauthorized.status).toBe(401);
+  expect(unauthorized.headers.get("www-authenticate")).toBe("Bearer");
+  await http.terminateSession();
+  expect(
+    (await fetch(server.endpoint, { method: "DELETE", headers })).status,
+  ).toBe(404);
+}, 20000);
 
 it("initializes stdio without a bearer token or an available HTTP port", async () => {
-  const { server, port } = await reservePort();
-  onTestFinished(() => server[Symbol.asyncDispose]());
-  const { client } = await openStdio({ HOST: "0.0.0.0", PORT: port });
-  expect(client.getServerVersion()?.name).toBe("trello-mcp");
-}, 20000);
-
-it("keeps default definitions and results when another stdio instance exposes a subset", async () => {
-  const full = await openStdio();
-  const subset = await openStdio({ TRELLO_ENABLED_TOOLS: enabled });
-  const { tools } = await full.client.listTools();
-  expect(tools.map(({ name, description }) => ({ name, description }))).toEqual(
-    allTools.map(({ name, description }) => ({ name, description })),
+  const port = await reservePort();
+  const server = await launchServer("stdio", { HOST: "0.0.0.0", PORT: port });
+  expect((await server.connect()).client.getServerVersion()?.name).toBe(
+    "trello-mcp",
   );
-  const definitions = tools.filter(({ name }) => enabledNames.includes(name));
-  expect(definitions.map(({ name }) => name)).toEqual(enabledNames);
-  expect((await subset.client.listTools()).tools).toEqual(definitions);
-  await expectSelectedCalls(full.client);
-  await expectSelectedCalls(subset.client);
-  await expectExcluded(subset.client, "auth_whoami", {});
-  expect(subset.upstream.count()).toBe(3);
-  expect(full.upstream.count()).toBe(3);
-  expect((await subset.client.listTools()).tools).toEqual(definitions);
-  expect((await full.client.listTools()).tools).toEqual(tools);
 }, 20000);
 
-it.each([
-  {
-    env: { TRELLO_DISABLED_TOOLS: "card_delete" },
-    expected: allTools
-      .map((t) => t.name)
-      .filter((name) => name !== "card_delete"),
-    excluded: "card_delete",
-  },
-  {
-    env: { TRELLO_ENABLED_TOOLS: enabled, TRELLO_DISABLED_TOOLS: "card_get" },
-    expected: ["board_lists", "list_cards"],
-    excluded: "card_get",
-  },
-])(
-  "enforces disabled tool $excluded during discovery and direct calls",
-  async ({ env, expected, excluded }) => {
-    const { client, upstream, logs } = await openStdio(env);
-    expect((await client.listTools()).tools.map(({ name }) => name)).toEqual(
-      expected,
-    );
-    await expectExcluded(client, excluded, { cardId });
-    expect(upstream.count()).toBe(0);
-    await client.close();
-    expect(logs()).toContain("server started on stdio");
-    expect(logs()).not.toContain("tool invocation started");
-  },
-  20000,
-);
+it("keeps definitions and tool results local to independent instances", async () => {
+  const full = await launchServer("stdio");
+  const subset = await launchServer("http", {
+    TRELLO_ENABLED_TOOLS: "board_lists,list_cards,card_get",
+  });
+  const first = await full.connect();
+  const second = await subset.connect();
+  const { tools } = await first.client.listTools();
+  const names = ["board_lists", "card_get", "list_cards"];
+  const definitions = tools.filter(({ name }) => names.includes(name));
+  expect(definitions.map(({ name }) => name)).toEqual(names);
+  expect((await second.client.listTools()).tools).toEqual(definitions);
+  await expectSelectedCalls(first.client);
+  await expectSelectedCalls(second.client);
+  await second.expectExcluded(B);
+  expect(subset.calls()).toBe(3);
+  expect(full.calls()).toBe(3);
+  expect((await first.client.listTools()).tools).toEqual(tools);
+}, 20000);
 
 it("retains upload and upstream permission checks for selected tools", async () => {
-  const { client, upstream } = await openStdio({
+  const server = await launchServer("stdio", {
     TRELLO_ENABLED_TOOLS: "card_attachment_upload,card_get",
   });
+  const { client } = await server.connect();
+  const invalid = await client.callTool({ name: "card_get", arguments: {} });
+  expect(invalid).toMatchObject({
+    isError: true,
+    content: [{ text: expect.stringContaining("Invalid arguments") }],
+  });
+  expect(server.calls()).toBe(0);
   const upload = await client.callTool({
     name: "card_attachment_upload",
     arguments: { cardId, filePath: "fixture.txt" },
@@ -294,7 +355,7 @@ it("retains upload and upstream permission checks for selected tools", async () 
       { text: expect.stringContaining("TRELLO_ATTACHMENT_UPLOAD_ROOT") },
     ],
   });
-  expect(upstream.count()).toBe(0);
+  expect(server.calls()).toBe(0);
   const denied = await client.callTool({
     name: "card_get",
     arguments: { cardId: "private-card" },
@@ -309,44 +370,5 @@ it("retains upload and upstream permission checks for selected tools", async () 
       },
     ],
   });
-  expect(upstream.count()).toBe(1);
+  expect(server.calls()).toBe(1);
 }, 20000);
-
-it.each(["http", "stdio"])(
-  "rejects invalid selection before starting %s",
-  async (transport) => {
-    const { server, port } = await reservePort();
-    try {
-      for (const { disabled, message } of [
-        {
-          disabled: `card_delete,${credentials.TRELLO_TOKEN}`,
-          message: "Entry 2 is unknown",
-        },
-        { disabled: "card_get", message: "No tools remain" },
-      ]) {
-        const result = spawnSync(process.execPath, args, {
-          env: {
-            ...credentials,
-            TRANSPORT: transport,
-            PORT: port,
-            TRELLO_ENABLED_TOOLS: "card_get",
-            TRELLO_DISABLED_TOOLS: disabled,
-          },
-          encoding: "utf8",
-          timeout: 15000,
-        });
-        expect(result.status).toBe(1);
-        const diagnostics = result.stdout + result.stderr;
-        expect(diagnostics).toContain("invalid configuration");
-        expect(diagnostics).toContain("TRELLO_DISABLED_TOOLS");
-        expect(diagnostics).toContain(message);
-        for (const secret of Object.values(credentials))
-          expect(diagnostics).not.toContain(secret);
-        if (transport === "stdio") expect(result.stdout).toBe("");
-      }
-    } finally {
-      await server[Symbol.asyncDispose]();
-    }
-  },
-  40000,
-);
