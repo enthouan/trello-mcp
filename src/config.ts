@@ -17,6 +17,7 @@ const ToolNamesSchema = z.string().transform((value, ctx) => {
       // Identify the entry by position so a pasted credential never reaches logs.
       ctx.addIssue({
         code: "custom",
+        params: { position: index + 1, reason: name ? "unknown" : "blank" },
         message: name
           ? `Entry ${index + 1} is unknown. Use an exact, case-sensitive name from the built-in tool catalog.`
           : `Entry ${index + 1} is blank. Supply a tool name or unset the variable.`,
@@ -126,4 +127,23 @@ export type Config = z.infer<typeof ConfigSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return ConfigSchema.parse(env);
+}
+
+export function configurationIssues(error: z.ZodError) {
+  return error.issues.map((issue) => {
+    const setting = issue.path[0];
+    if (
+      issue.code === "custom" &&
+      issue.params &&
+      (setting === "TRELLO_ENABLED_TOOLS" ||
+        setting === "TRELLO_DISABLED_TOOLS")
+    ) {
+      return {
+        setting,
+        position: issue.params.position,
+        reason: issue.params.reason,
+      };
+    }
+    return { setting, reason: issue.message };
+  });
 }

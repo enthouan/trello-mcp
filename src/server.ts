@@ -12,18 +12,20 @@ const PackageJsonSchema = z.object({
   version: z.string().min(1),
 });
 
-const packageJson = PackageJsonSchema.parse(
-  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")),
-);
+export const serverInfo = {
+  name: "trello-mcp",
+  version: PackageJsonSchema.parse(
+    JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    ),
+  ).version,
+};
 
 class ToolCatalogServer extends McpServer {
   private readonly names: Set<string>;
 
   constructor(tools: ToolDefinition[]) {
-    super(
-      { name: "trello-mcp", version: packageJson.version },
-      { capabilities: { tools: {} } },
-    );
+    super(serverInfo, { capabilities: { tools: {} } });
     this.names = new Set(tools.map(({ name }) => name));
   }
 
