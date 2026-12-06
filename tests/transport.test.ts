@@ -2,9 +2,12 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ToolSchema } from "@modelcontextprotocol/sdk/types.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { inspectDiscovery } from "../scripts/lib/mcp-discovery.js";
+import {
+  inspectDiscovery,
+  validateProtocolStdout,
+} from "../scripts/lib/mcp-discovery.js";
 import { allTools } from "../src/trello/tools.js";
 import {
   args,
@@ -32,6 +35,23 @@ const inventory = allTools.map(({ name, description, inputSchema }) =>
 );
 const A = "board_lists";
 const B = "auth_whoami";
+
+function events(output: string, event: string): Record<string, unknown>[] {
+  // A pipe read can end in the middle of a record. Only parse complete lines.
+  return output
+    .split("\n")
+    .slice(0, -1)
+    .map((line) => JSON.parse(line))
+    .filter((record) => record.event === event);
+}
+
+function runStartup(env: NodeJS.ProcessEnv, argv: string[] = args) {
+  return spawnSync(process.execPath, argv, {
+    env: { ...credentials, ...env },
+    encoding: "utf8",
+    timeout: 10000,
+  });
+}
 const selected = inventory.filter(({ name }) => name === A || name === B);
 const cases = [
   { label: "default", selectors: {}, expected: inventory },
@@ -85,6 +105,15 @@ describe.each(["stdio", "http"] as const)("%s compiled transport", (mode) => {
     "serves the $label catalog",
     async ({ selectors, expected }) => {
       const server = await launchServer(mode, selectors);
+      const ready = await vi.waitFor(
+        () => {
+          const records = events(server.stderr(), "server_ready");
+          expect(records).toHaveLength(1);
+          return records[0];
+        },
+        { timeout: 10000 },
+      );
+      if (mode === "stdio") expect(server.stdout()).toBe("");
       const session = await server.connect();
       expect(session.client.getServerCapabilities()?.tools).toBeDefined();
       const { tools } = await inspectDiscovery(
@@ -94,6 +123,17 @@ describe.each(["stdio", "http"] as const)("%s compiled transport", (mode) => {
       );
       const names = tools.map(({ name }) => name);
       expect(names).toEqual(expected.map(({ name }) => name));
+      expect(ready).toMatchObject({
+        timestamp: expect.any(String),
+        level: names.length ? "info" : "warn",
+        event: "server_ready",
+        server: "trello-mcp",
+        version,
+        transport: mode,
+        tool_count: names.length,
+        tools: [...names].sort(),
+      });
+      expect(z.iso.datetime().safeParse(ready?.timestamp).success).toBe(true);
       expect(server.calls()).toBe(0);
       if (names.includes(B)) {
         const result = await session.client.callTool({
@@ -129,45 +169,112 @@ describe.each(["stdio", "http"] as const)("%s compiled transport", (mode) => {
         await second.http?.terminateSession();
         await session.http.terminateSession();
       }
+      await server.stop();
+      expect(events(server.stderr(), "server_ready")).toEqual([ready]);
+      expect(events(server.stdout(), "server_ready")).toEqual([]);
+      if (mode === "stdio")
+        validateProtocolStdout(Buffer.from(server.stdout()));
     },
     20000,
   );
 
-  it("exits before serving invalid selectors", async () => {
-    const port = await reservePort();
-    for (const setting of ["TRELLO_ENABLED_TOOLS", "TRELLO_DISABLED_TOOLS"]) {
-      const result = spawnSync(process.execPath, args, {
-        env: {
-          ...credentials,
-          TRANSPORT: mode,
-          PORT: port,
-          [setting]: `card_get,${credentials.TRELLO_TOKEN}`,
-        },
-        encoding: "utf8",
-        timeout: 10000,
-      });
-      expect(result.status).toBe(1);
-      const diagnostics = result.stdout + result.stderr;
-      expect(diagnostics).toContain("invalid configuration");
-      expect(diagnostics).toContain(setting);
-      expect(diagnostics).toContain("Entry 2 is unknown");
-      for (const secret of Object.values(credentials))
-        expect(diagnostics).not.toContain(secret);
-      if (mode === "stdio") expect(result.stdout).toBe("");
+  const pasted = "pasted-selector-secret";
+  function expectInvalid(selectors: Record<string, string>, issues: unknown[]) {
+    const result = runStartup({
+      TRANSPORT: mode,
+      MCP_AUTH_TOKEN: bearer,
+      LOG_LEVEL: "silent",
+      ...selectors,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr.endsWith("\n")).toBe(true);
+    expect(events(result.stderr, "configuration_error")).toEqual([
+      expect.objectContaining({ level: "error", issues }),
+    ]);
+    expect(events(result.stderr, "server_ready")).toEqual([]);
+    for (const secret of [...Object.values(credentials), bearer, pasted]) {
+      expect(result.stdout + result.stderr).not.toContain(secret);
     }
-  }, 30000);
+  }
+
+  describe.each(["TRELLO_ENABLED_TOOLS", "TRELLO_DISABLED_TOOLS"])(
+    "%s",
+    (setting) => {
+      it.each([
+        { value: "", position: 1, reason: "blank" },
+        { value: "  ", position: 1, reason: "blank" },
+        { value: "card_get,  ,board_lists", position: 2, reason: "blank" },
+        { value: `card_get,${pasted}`, position: 2, reason: "unknown" },
+      ])(
+        "reports invalid entry %# as $reason at position $position",
+        ({ value, position, reason }) => {
+          expectInvalid({ [setting]: value }, [{ setting, position, reason }]);
+        },
+      );
+    },
+  );
+  it("reports all invalid entries across both selectors", () => {
+    expectInvalid(
+      {
+        TRELLO_ENABLED_TOOLS: `${credentials.TRELLO_TOKEN},board_lists,`,
+        TRELLO_DISABLED_TOOLS: `,${credentials.TRELLO_TOKEN}`,
+      },
+      [
+        { setting: "TRELLO_ENABLED_TOOLS", position: 1, reason: "unknown" },
+        { setting: "TRELLO_ENABLED_TOOLS", position: 3, reason: "blank" },
+        { setting: "TRELLO_DISABLED_TOOLS", position: 1, reason: "blank" },
+        { setting: "TRELLO_DISABLED_TOOLS", position: 2, reason: "unknown" },
+      ],
+    );
+  });
 });
 
 it("reports how to fix a tokenless non-loopback bind at startup", () => {
-  const result = spawnSync(process.execPath, args, {
-    env: { ...credentials, HOST: "192.0.2.1" },
-    encoding: "utf8",
-    timeout: 10000,
-  });
+  const result = runStartup({ HOST: "192.0.2.1" });
   expect(result.status).toBe(1);
-  expect(result.stdout).toContain("MCP_AUTH_TOKEN");
-  expect(result.stdout).toContain("HOST=127.0.0.1");
-  expect(result.stdout).toContain("ALLOW_UNAUTHENTICATED_EXPOSURE=true");
+  expect(result.stderr).toContain("MCP_AUTH_TOKEN");
+  expect(result.stderr).toContain("HOST=127.0.0.1");
+  expect(result.stderr).toContain("ALLOW_UNAUTHENTICATED_EXPOSURE=true");
+});
+
+it("reports a failed listener without announcing readiness", async () => {
+  const result = runStartup({ HOST: "127.0.0.1", PORT: await reservePort() });
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(JSON.parse(result.stderr)).toMatchObject({
+    level: "error",
+    code: "EADDRINUSE",
+    msg: "fatal startup error",
+  });
+  expect(events(result.stderr, "server_ready")).toEqual([]);
+  expect(events(result.stderr, "configuration_error")).toEqual([]);
+});
+
+it.each([
+  { LOG_LEVEL: "warn", TRELLO_ENABLED_TOOLS: B },
+  { LOG_LEVEL: "error", TRELLO_ENABLED_TOOLS: A, TRELLO_DISABLED_TOOLS: A },
+])(
+  "filters readiness at LOG_LEVEL=$LOG_LEVEL",
+  async (env) => {
+    const server = await launchServer("stdio", env);
+    const { client } = await server.connect();
+    await client.listTools();
+    await server.stop();
+    expect(events(server.stderr(), "server_ready")).toEqual([]);
+  },
+  15000,
+);
+
+it("imports the compiled entrypoint without starting the process", () => {
+  const result = runStartup({}, [
+    "--input-type=module",
+    "-e",
+    'await import("./dist/index.js")',
+  ]);
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toBe("");
 });
 
 it("keeps bearer, origin, and session checks on an empty HTTP catalog", async () => {
