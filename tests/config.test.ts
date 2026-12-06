@@ -71,11 +71,13 @@ describe("loadConfig", () => {
     it.each([
       { TRELLO_ENABLED_TOOLS: "card_get", TRELLO_DISABLED_TOOLS: "card_get" },
       { TRELLO_DISABLED_TOOLS: allTools.map(({ name }) => name).join(",") },
-    ])("rejects an empty effective catalog", (selectors) => {
-      expect(() => loadConfig({ ...baseEnv, ...selectors })).toThrow(
-        /No tools remain.*at least one tool/,
-      );
-    });
+    ])(
+      "accepts an empty effective catalog with valid credentials",
+      (selectors) => {
+        expect(loadConfig({ ...baseEnv, ...selectors }).tools).toEqual([]);
+        expect(() => loadConfig(selectors)).toThrow("TRELLO_TOKEN");
+      },
+    );
   });
 
   it("defaults HTTP to loopback with the exposure override disabled", () => {

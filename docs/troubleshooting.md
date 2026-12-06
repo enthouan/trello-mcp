@@ -58,7 +58,7 @@ Check the variable names rather than printing the entire environment:
 - For `TRELLO_ENABLED_TOOLS` and `TRELLO_DISABLED_TOOLS`, check both lists
   for misspellings, case differences, wildcards, or blank entries between
   commas. Remove an unused variable entirely. An explicitly empty value
-  fails validation, as does disabling every tool in the enabled selection.
+  fails validation. Valid names can disable the entire selection.
 - `TRELLO_ATTACHMENT_UPLOAD_ROOT`, when set, must be an absolute path. Runtime
   file checks happen later, when `card_attachment_upload` is called.
 - `LOG_LEVEL` must be one of the levels listed in the
@@ -73,8 +73,9 @@ inspection output, or an MCP client configuration containing real values.
 Reconnect to the intended server and inspect `tools/list`. Check whether the
 name appears in `TRELLO_DISABLED_TOOLS` or was omitted from
 `TRELLO_ENABLED_TOOLS`. The disabled list wins when a name appears in both.
-An excluded name returns a tool-not-found error before any request reaches
-Trello. After correcting the selection, restart the server (recreate a
+Calling an excluded or unknown name returns the top-level JSON-RPC error
+`-32602` (`Tool not found`) before any request reaches Trello. After
+correcting the selection, restart the server (recreate a
 Compose service with `docker compose up -d`) and reconnect the client.
 
 ### The compiled entrypoint is missing
@@ -142,8 +143,11 @@ the client.
 
 ### The client connects but shows no tools
 
-Confirm it launched the current build, then reload the client and request its
-tool list again. The expected surface and dated client evidence are documented
+Check the enabled and disabled names in the server environment. If the disabled
+list covers the entire selection, a connected server intentionally returns an
+empty `tools/list`. If you expected tools, confirm the client launched the
+current build, then reload the client and request its tool list again.
+The expected surface and dated client evidence are documented
 in [MCP Client Compatibility](mcp-client-compatibility.md). Some clients group
 or hide tools until the server is enabled for the current workspace.
 

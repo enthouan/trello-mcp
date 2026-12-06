@@ -9,6 +9,8 @@ globalThis.fetch = async (input, init) => {
   }
   const card = { id: "64b000000000000000000001", name: "Fixture card" };
   switch (url.pathname) {
+    case "/1/members/me":
+      return Response.json({ id: "member1", username: "fixture-member" });
     case "/1/boards/board1/lists":
       return Response.json([{ id: "list1", name: "Fixture list" }]);
     case "/1/lists/list1/cards":

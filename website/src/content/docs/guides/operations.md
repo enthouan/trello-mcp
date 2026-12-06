@@ -70,6 +70,9 @@ read-only `auth_whoami` tool to confirm the expected Trello member, then
 `auth_token_info` to inspect the token owner, expiration, and permissions.
 
 On a reduced catalog, choose a read-only tool available to that instance.
+When all selected tools are disabled, initialization and `tools/list` still
+succeed. The empty array confirms the selection. Checking Trello access
+requires an instance with an appropriate read tool enabled.
 See [Troubleshooting](/guides/troubleshooting/) when one of those boundaries fails.
 
 ## Change which tools clients can use
