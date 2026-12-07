@@ -61,9 +61,13 @@ a public issue without reviewing it for private filesystem paths.
 
 ### The process reports `invalid configuration`
 
-Read the `configuration_error` record on stderr. For tool selectors, each issue
-gives the setting, the entry position (starting at 1), and whether that entry
-is blank or unknown. Check the listed settings in the server environment.
+Read the `configuration_error` record on stderr and check every listed
+`setting` in the server environment. The `reason` code identifies an absent
+required setting, an invalid value or combination, a blank selector entry, or
+an unknown tool name. Use `position` to locate the original list entry and
+follow any guidance in `message`. See
+[Read startup configuration errors](/guides/operations/#read-startup-configuration-errors)
+for the full record format.
 
 - `TRELLO_API_KEY` and `TRELLO_TOKEN` are required and cannot be empty.
 - `TRANSPORT` must be `stdio` or `http`.

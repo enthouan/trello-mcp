@@ -94,12 +94,40 @@ default `LOG_LEVEL=info`. A higher threshold suppresses records below that
 level, and `silent` suppresses readiness entirely. Readiness confirms local
 transport setup. Verifying Trello credentials requires a separate upstream call.
 
-Invalid selectors produce a `configuration_error` record on stderr before the
-process exits. Its `issues` array identifies each `setting`, the one-based
-`position` in its comma-separated value, and the `reason` (`blank` or
-`unknown`). Configuration failures are reported even at `LOG_LEVEL=silent`.
-Ordinary HTTP request and shutdown logs continue to use stdout. All stdio
-logs use stderr.
+Ordinary HTTP request and shutdown logs use stdout. All stdio logs use stderr.
+
+### Read startup configuration errors
+
+For both stdio and Streamable HTTP, a configuration failure writes one
+newline-delimited JSON record to stderr and exits nonzero before readiness. This
+record is visible even at `LOG_LEVEL=silent`. It includes a UTC RFC 3339
+`timestamp`, `level: "error"`, `event: "configuration_error"`, and a nonempty
+`issues` array with one item per reported issue.
+
+| Issue field | Meaning |
+| --- | --- |
+| `setting` | Public environment-variable name. |
+| `reason` | Stable code from the table below. |
+| `position` | One-based integer for a specific comma-separated entry. Positions count the original entries, including blanks. Whole-setting failures omit this field. |
+| `message` | Optional human-readable guidance. Use `reason` in queries and automation. |
+
+| Reason | Meaning |
+| --- | --- |
+| `blank` | A tool selector entry is empty or whitespace-only. An explicitly empty selector reports position 1. |
+| `unknown` | A tool selector entry is unrecognized. |
+| `missing` | A required setting is absent. |
+| `invalid` | A setting has another invalid value, or the combination of settings is invalid. This includes a required credential provided as an empty string. |
+
+An unknown second entry in `TRELLO_ENABLED_TOOLS` produces a record like this.
+
+```json
+{"level":"error","timestamp":"2026-12-06T12:00:00.000Z","event":"configuration_error","issues":[{"setting":"TRELLO_ENABLED_TOOLS","position":2,"reason":"unknown"}],"msg":"invalid configuration"}
+```
+
+Configuration records omit submitted values, including credentials, unknown
+selector text, and URLs supplied as input. A valid selection that disables
+every tool still starts normally and can report `server_ready` with
+`"tools":[]`.
 
 ## Change which tools clients can use
 

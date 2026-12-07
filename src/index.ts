@@ -235,9 +235,13 @@ function setupShutdown(
 if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
   main().catch((error: unknown) => {
     const fallbackLogger = createStartupLogger("error");
-    if (error instanceof ZodError) {
+    const issues =
+      error instanceof ZodError
+        ? configurationIssues(error, process.env)
+        : undefined;
+    if (issues?.length) {
       fallbackLogger.error(
-        { event: "configuration_error", issues: configurationIssues(error) },
+        { event: "configuration_error", issues },
         "invalid configuration",
       );
     } else {
