@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineTool } from "../utils/tool.js";
+import { trelloAnnotations } from "./annotations.js";
 import { normalizeTrelloCardIdentifier } from "./identifiers.js";
 import {
   DeleteResponseSchema,
@@ -39,6 +40,7 @@ const UpdateLabelInput = LabelIdInput.extend({
 export const labelTools = [
   defineTool({
     name: "label_get",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need the current name, color, or board for a specific Trello label before editing it.",
     inputSchema: LabelIdInput,
@@ -54,6 +56,7 @@ export const labelTools = [
   }),
   defineTool({
     name: "label_create",
+    annotations: trelloAnnotations.additive,
     description:
       "Use when creating a new reusable label on a Trello board before applying it to cards.",
     inputSchema: CreateLabelInput,
@@ -67,6 +70,7 @@ export const labelTools = [
   }),
   defineTool({
     name: "label_update",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when renaming a Trello label or changing its color without changing any card assignments.",
     inputSchema: UpdateLabelInput,
@@ -84,6 +88,7 @@ export const labelTools = [
   }),
   defineTool({
     name: "label_delete",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use only when explicitly asked to permanently delete a board label, removing it from every card using it. Use card_label_remove to unassign it from just one card while preserving the label.",
     inputSchema: LabelIdInput,
@@ -100,6 +105,8 @@ export const labelTools = [
   }),
   defineTool({
     name: "card_label_add",
+    // This adds an existing label ID. Trello leaves the effects of reapplying it unspecified.
+    annotations: trelloAnnotations.additive,
     description:
       "Use when applying an existing Trello label to a card by label id.",
     inputSchema: CardLabelInput,
@@ -124,6 +131,7 @@ export const labelTools = [
   }),
   defineTool({
     name: "card_label_remove",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when removing an existing Trello label from a card by label id.",
     inputSchema: CardLabelInput,

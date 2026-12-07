@@ -91,6 +91,8 @@ The setup script prepares pnpm and installs dependencies for a fresh container. 
 
 Each Trello domain module exports an array of `defineTool(...)` definitions. Keep schemas close to handlers, parse all Trello responses with shared schemas from `src/trello/types.ts`, and let `src/trello/client.ts` be the only place that calls `fetch`.
 
+Give every tool all four MCP behavior hints. Review what the operation can do across its accepted arguments, including what an identical repeat call can change. Reads explicitly use `destructiveHint: false` and `idempotentHint: true`. Every tool communicates with Trello and uses `openWorldHint: true`. Run `corepack pnpm docs:tools` after changing annotations.
+
 ## Pull requests
 
 Keep changes small, include deterministic tests for error paths, and do not include secrets in issues, pull requests, logs, fixtures, commits, screenshots, or generated docs.

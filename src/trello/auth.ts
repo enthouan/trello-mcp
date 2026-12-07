@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineTool } from "../utils/tool.js";
+import { trelloAnnotations } from "./annotations.js";
 import { fieldsSchema, includeRequiredFields } from "./fields.js";
 import { TrelloMemberSchema, TrelloTokenSchema } from "./types.js";
 
@@ -22,6 +23,7 @@ const AuthTokenInput = z.object({
 export const authTools = [
   defineTool({
     name: "auth_whoami",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use as a read-only credential diagnostic to confirm which Trello member the configured API key and token authenticate as.",
     inputSchema: AuthMemberInput,
@@ -34,6 +36,7 @@ export const authTools = [
   }),
   defineTool({
     name: "auth_token_info",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use as a read-only credential diagnostic to inspect the configured Trello token's owner, expiration, and permissions; it does not create, refresh, revoke, or manage tokens.",
     inputSchema: AuthTokenInput,

@@ -1,6 +1,8 @@
 ---
 // biome-ignore lint/correctness/noUnusedImports: Astro renders this component in the template below.
 import { Badge } from "@astrojs/starlight/components";
+// biome-ignore lint/correctness/noUnusedImports: Astro renders these labels in the template below.
+import { toolBehaviorLabels } from "../../../docs/tool-behavior.js";
 // biome-ignore lint/correctness/noUnusedImports: Astro renders these values in the template below.
 import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
 ---
@@ -36,9 +38,12 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
       <span>Behavior</span>
       <select name="behavior" data-catalog-behavior>
         <option value="all">All behaviors</option>
-        <option value="read">Read only</option>
-        <option value="write">Writes data</option>
-        <option value="delete">Permanent deletion</option>
+        <option value="mutation">All mutations</option>
+        {
+          Object.entries(toolBehaviorLabels).map(([key, label]) => (
+            <option value={key}>{label}</option>
+          ))
+        }
       </select>
     </label>
     <button type="reset">Reset</button>
@@ -102,7 +107,7 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
                     data-tool-card
                     data-tool-name={tool.name}
                     data-category={tool.category}
-                    data-behavior={tool.behavior}
+                    data-behavior={tool.behavior.kind}
                     data-search={searchText}
                   >
                     <div class="tool-heading">
@@ -115,25 +120,21 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
                           <span aria-hidden="true">#</span>
                         </a>
                       </h3>
-                      <div class="tool-behaviors" aria-label="Tool behavior">
+                      <div class="tool-behaviors" role="group" aria-label="Tool behavior">
                         <Badge
-                          text={
-                            tool.behavior === "read"
-                              ? "Read only"
-                              : "Writes data"
-                          }
+                          text={tool.behavior.label}
                           variant={
-                            tool.behavior === "read" ? "success" : "caution"
+                            ({
+                              read: "success",
+                              additive: "caution",
+                              destructive: "danger",
+                            } as const)[tool.behavior.kind]
                           }
                           size="small"
                         />
                         {
-                          tool.behavior === "delete" && (
-                            <Badge
-                              text="Permanent delete"
-                              variant="danger"
-                              size="small"
-                            />
+                          tool.behavior.repeat && (
+                            <Badge text={tool.behavior.repeat} size="small" />
                           )
                         }
                       </div>
@@ -251,8 +252,8 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
         const matchesBehavior =
           behavior.value === "all" ||
           card.dataset.behavior === behavior.value ||
-          (behavior.value === "write" &&
-            card.dataset.behavior === "delete");
+          (behavior.value === "mutation" &&
+            card.dataset.behavior !== "read");
         const visible = Boolean(
           matchesSearch && matchesCategory && matchesBehavior,
         );
@@ -337,7 +338,7 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
 
   .catalog-controls {
     display: grid;
-    grid-template-columns: minmax(12rem, 2fr) repeat(2, minmax(9rem, 1fr)) auto;
+    grid-template-columns: minmax(10rem, 2fr) minmax(9rem, 1fr) minmax(14rem, 1fr) auto;
     align-items: end;
     gap: 0.75rem;
     padding: 1rem;
@@ -404,16 +405,12 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
   }
 
   .tool-heading {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    flex-wrap: wrap;
+    display: grid;
     gap: 0.75rem;
   }
 
   .tool-heading h3 {
     min-width: 0;
-    flex: 1 1 10rem;
     margin: 0;
     font-size: var(--sl-text-base);
   }
@@ -436,9 +433,7 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
 
   .tool-behaviors {
     display: flex;
-    flex: 1 1 100%;
     flex-wrap: wrap;
-    justify-content: flex-start;
     gap: 0.35rem;
   }
 
@@ -532,7 +527,7 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
     }
   }
 
-  @media (max-width: 58rem) {
+  @media (max-width: 64rem) {
     .catalog-controls {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -550,10 +545,6 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
     .catalog-controls label:first-child,
     .catalog-status {
       grid-column: auto;
-    }
-
-    .tool-heading {
-      flex-direction: column;
     }
 
     .tool-meta {

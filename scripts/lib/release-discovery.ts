@@ -33,16 +33,31 @@ export function releaseToolNames(readme: string): string[] {
   const count = /^\*\*([1-9][0-9]*) tools\*\* are registered\./.exec(
     lines[0] ?? "",
   );
+  // Recovery can inspect a tag from before the Behavior column was added.
+  const annotated =
+    lines[2] === "| Name | When to use | Key inputs | Behavior |";
+  const separator = annotated
+    ? "| --- | --- | --- | --- |"
+    : "| --- | --- | --- |";
   if (
     !count ||
     lines[1] !== "" ||
-    lines[2] !== "| Name | When to use | Key inputs |" ||
-    lines[3] !== "| --- | --- | --- |"
+    (!annotated && lines[2] !== "| Name | When to use | Key inputs |") ||
+    lines[3] !== separator
   )
     throw new Error("Invalid generated release README tool catalog.");
   const names = lines.slice(4).map((line) => {
-    const match = /^\| `([a-zA-Z0-9_.-]+)` \| .+ \| .* \|$/.exec(line);
-    if (!match?.[1]) throw new Error("Malformed release README tool row.");
+    // Description and input cells can contain escaped pipes and backslashes.
+    const match =
+      /^\| `([a-zA-Z0-9_.-]+)` \| ((?:\\[\\|]|[^\\|])+) \| (?:\\[\\|]|[^\\|])* \|(?: ([^|]+) \|)?$/.exec(
+        line,
+      );
+    if (
+      !match?.[1] ||
+      !match[2]?.trim() ||
+      (annotated ? !match[3]?.trim() : match[3] !== undefined)
+    )
+      throw new Error("Malformed release README tool row.");
     return match[1];
   });
   if (names.length !== Number(count[1]) || new Set(names).size !== names.length)

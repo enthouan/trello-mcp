@@ -3,6 +3,7 @@ import { ValidationError } from "../utils/errors.js";
 import { PagingInput, pagingQuery } from "../utils/pagination.js";
 import { defineTool } from "../utils/tool.js";
 import { ActionAuditInput, buildActionAuditQuery } from "./actions.js";
+import { trelloAnnotations } from "./annotations.js";
 import {
   DEFAULT_CARD_COLLECTION_FIELDS,
   DEFAULT_MEMBER_FIELDS,
@@ -389,6 +390,7 @@ const CardActionsInput = CardIdInput.merge(ActionAuditInput);
 export const cardTools = [
   defineTool({
     name: "card_get",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need the current details of one Trello card by id, short link, or URL before editing or summarizing it.",
     inputSchema: CardIdInput.merge(CardFieldsInput),
@@ -401,6 +403,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_board",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need the board relationship for a known Trello card before moving, labeling, or summarizing its context.",
     inputSchema: CardIdInput.merge(CardRelationshipFieldsInput),
@@ -413,6 +416,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_list",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need the current list relationship for a known Trello card before moving or reporting its status.",
     inputSchema: CardIdInput.merge(CardRelationshipFieldsInput),
@@ -425,6 +429,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_labels",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when listing the labels currently applied to a card, including label ids for add/remove workflows.",
     inputSchema: CardIdInput,
@@ -437,6 +442,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "list_cards",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need cards in a specific Trello list; use limit, since, before, and fields to keep large lists small.",
     inputSchema: ListCardsInput,
@@ -460,6 +466,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_create",
+    annotations: trelloAnnotations.additive,
     description:
       "Use when the user asks to create a new Trello card in a known list; accepts title, description, due date, members, and labels.",
     inputSchema: CreateCardInput,
@@ -476,6 +483,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_update",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when changing card metadata such as title, description, due date, due completion, or archive state without moving it.",
     inputSchema: UpdateCardInput,
@@ -489,6 +497,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_due_date_set",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when setting, clearing, or marking completion of a card due date without changing other card metadata. Provide at least one of due or dueComplete.",
     inputSchema: CardDueDateInput,
@@ -512,6 +521,8 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_position_set",
+    // Top and bottom rely on Trello's current ordering, including stored positions.
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Use when changing only a card's position within its current list; use card_move when changing lists or boards too.",
     inputSchema: CardPositionInput,
@@ -525,6 +536,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_cover_set",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when setting a card cover to an existing attachment id, changing cover display size, or clearing the current attachment cover.",
     inputSchema: CardCoverInput,
@@ -564,6 +576,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_label_create_and_add",
+    annotations: trelloAnnotations.additive,
     description:
       "Create a new board label and apply it to this card. Use card_label_add for an existing label; repeating this creation can create duplicates.",
     inputSchema: CardLabelCreateInput,
@@ -577,6 +590,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_delete",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use only when the user explicitly asks to permanently delete a Trello card; archive instead for reversible removal.",
     inputSchema: CardIdInput,
@@ -589,6 +603,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_move",
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Use when moving a card to another list, another board, or a different position; this is distinct from general card metadata updates.",
     inputSchema: MoveCardInput,
@@ -602,6 +617,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_archive",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when the user wants to archive or unarchive a card while keeping it recoverable; do not use for permanent deletion.",
     inputSchema: CardIdInput.extend({
@@ -620,6 +636,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_attachments",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when listing files or links attached to a card, optionally narrowed by Trello attachment fields or filter.",
     inputSchema: CardAttachmentListInput,
@@ -636,6 +653,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_attachment_get",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when inspecting one existing card attachment by attachment id, including upload metadata when Trello returns it.",
     inputSchema: CardAttachmentGetInput,
@@ -652,6 +670,8 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_attachment_add_url",
+    // Both attachment creators can replace the cover when setCover is true.
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Use when attaching an existing public URL to a card; this does not upload local files.",
     inputSchema: CardAttachmentCreateInput,
@@ -669,6 +689,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_attachment_upload",
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Read a server-local file inside TRELLO_ATTACHMENT_UPLOAD_ROOT and transmit its contents to Trello as a new card attachment. Disabled unless that root is configured; repeated uploads can create duplicates. Use card_attachment_add_url for public links.",
     inputSchema: CardAttachmentUploadInput,
@@ -694,6 +715,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_attachment_delete",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Permanently delete an attachment from a card, including Trello's stored file for uploads. This cannot be undone; use card_cover_set to clear a cover without deleting its attachment.",
     inputSchema: CardAttachmentDeleteInput,
@@ -710,6 +732,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklists",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when viewing all checklists and checklist items currently on a card.",
     inputSchema: CardIdInput,
@@ -722,6 +745,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_create",
+    annotations: trelloAnnotations.additive,
     description:
       "Use when adding a new checklist to an existing card, optionally copied from another checklist.",
     inputSchema: CardChecklistCreateInput,
@@ -735,6 +759,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_update",
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Use when renaming a Trello card checklist or changing the checklist's position on its card. Provide at least one of name or pos.",
     inputSchema: CardChecklistUpdateInput,
@@ -760,6 +785,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_delete",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Permanently delete a checklist and all its items from a card. This cannot be undone; use card_checklist_item_delete to remove only one item.",
     inputSchema: CardChecklistDeleteInput,
@@ -776,6 +802,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_item_create",
+    annotations: trelloAnnotations.additive,
     description:
       "Use when adding a new item to an existing Trello checklist on a card.",
     inputSchema: CardChecklistItemCreateInput,
@@ -793,6 +820,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_items",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when listing the items in one Trello checklist, including complete and incomplete items by default.",
     inputSchema: ChecklistIdInput.extend({
@@ -815,6 +843,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_item_update",
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Use when editing a Trello card checklist item text, due date, member assignment, completion state, checklist, or position.",
     inputSchema: CardChecklistItemUpdateInput,
@@ -835,6 +864,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_item_set_checked",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when checking or unchecking a Trello card checklist item without changing other item fields.",
     inputSchema: CardChecklistItemStateInput,
@@ -852,6 +882,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_item_move",
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Use when moving a Trello checklist item to another checklist on the same card or to a different position.",
     inputSchema: CardChecklistItemMoveInput,
@@ -869,6 +900,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_checklist_item_delete",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Permanently delete one checklist item. This cannot be undone; use card_checklist_item_set_checked to mark completion while keeping the item.",
     inputSchema: CardChecklistItemDeleteInput,
@@ -885,6 +917,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_custom_field_items",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when reading all custom field item values currently set on a Trello card.",
     inputSchema: CardIdInput,
@@ -900,6 +933,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_custom_field_set",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Set or replace one card custom field value, using the existing definition's type from custom_field_get. Use custom_field_options to find list option ids and card_custom_field_clear to remove a value.",
     inputSchema: CardCustomFieldSetInput,
@@ -917,6 +951,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_custom_field_clear",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Clear one card's custom field value without deleting the board's field definition. Restoring it requires setting the previous value with card_custom_field_set.",
     inputSchema: CardCustomFieldClearInput,
@@ -934,6 +969,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_members",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when listing members assigned to a card; requires token access to the card's board. Use fields to keep member output small.",
     inputSchema: CardIdInput.extend({
@@ -948,6 +984,8 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_member_add",
+    // This adds an existing member ID. Repeat notification behavior is unspecified.
+    annotations: trelloAnnotations.additive,
     description:
       "Use when assigning a Trello member to a card by member id; requires write access to the card's board and a member who can be assigned to that board.",
     inputSchema: CardMemberInput,
@@ -972,6 +1010,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_member_remove",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when unassigning a Trello member from a card by member id; requires write access to the card's board.",
     inputSchema: CardMemberInput,
@@ -995,6 +1034,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_comment_add",
+    annotations: trelloAnnotations.additive,
     description:
       "Add a new comment to a Trello card and return its comment action. Repeating the call creates another comment; use card_comment_update to edit an existing comment.",
     inputSchema: CardCommentCreateInput,
@@ -1012,6 +1052,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_comment_update",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when editing the text of an existing Trello card comment by its comment action id.",
     inputSchema: CardCommentUpdateInput,
@@ -1029,6 +1070,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_comment_delete",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Permanently delete a card comment by its action id. This cannot be undone; use card_comment_update to edit the text instead.",
     inputSchema: CardCommentDeleteInput,
@@ -1045,6 +1087,7 @@ export const cardTools = [
   }),
   defineTool({
     name: "card_actions",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when auditing recent activity or comments for a card; use filter, limit, page, since, before, and fields to page large histories.",
     inputSchema: CardActionsInput,
