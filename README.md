@@ -305,6 +305,8 @@ with code `-32602` and message `Tool not found`. HTTP authentication, Trello
 permissions, and the attachment upload root still apply. At the default log
 level, each process writes its selected tool names to stderr at startup.
 See [Read the startup catalog](docs/operations.md#read-the-startup-catalog).
+For failed startup, see
+[Read startup configuration errors](docs/operations.md#read-startup-configuration-errors).
 
 ## Live Trello Smoke Tests
 

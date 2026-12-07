@@ -263,6 +263,10 @@ const siteLinkRewrites = new Map([
   ["configuration.md", "/reference/configuration/"],
   ["how-it-works.md", "/guides/how-it-works/"],
   ["operations.md", "/guides/operations/"],
+  [
+    "operations.md#read-startup-configuration-errors",
+    "/guides/operations/#read-startup-configuration-errors",
+  ],
   ["troubleshooting.md", "/guides/troubleshooting/"],
   ["workflows.md", "/guides/workflows/"],
   ["mcp-client-compatibility.md", "/getting-started/compatibility/"],

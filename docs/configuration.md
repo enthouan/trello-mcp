@@ -70,11 +70,13 @@ confirm the configured member and token permissions before making a write.
 | `PORT` | No | `3000` | Positive integer from `1` through `65535`. Used only by the direct HTTP listener. |
 | `LOG_LEVEL` | No | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. |
 
-Invalid values stop startup rather than falling back silently. In stdio mode,
-structured logs are written to stderr so stdout remains available to the MCP
-protocol. The shared logger redacts configured credentials, authorization
-headers, and URL/query fields, but secrets should still never be supplied as
-ordinary prompt or tool input.
+Configuration failures stop startup and write a JSON record to stderr for both
+transports. See
+[Read startup configuration errors](operations.md#read-startup-configuration-errors).
+In stdio mode, structured logs are written to stderr so stdout remains
+available to the MCP protocol. The shared logger redacts configured
+credentials, authorization headers, and URL/query fields, but secrets should
+still never be supplied as ordinary prompt or tool input.
 
 ### Direct stdio example
 

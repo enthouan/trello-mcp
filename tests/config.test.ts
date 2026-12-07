@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.js";
+import { ZodError } from "zod";
+import { configurationIssues, loadConfig } from "../src/config.js";
 import { allTools } from "../src/trello/tools.js";
 
 const baseEnv = {
   TRELLO_API_KEY: "key",
   TRELLO_TOKEN: "token",
 };
+
+function issuesFor(env: NodeJS.ProcessEnv) {
+  try {
+    loadConfig(env);
+  } catch (error) {
+    if (!(error instanceof ZodError)) throw error;
+    return configurationIssues(error, env);
+  }
+  throw new Error("Expected invalid configuration");
+}
 
 describe("loadConfig", () => {
   describe("tool selection", () => {
@@ -29,23 +40,22 @@ describe("loadConfig", () => {
     it.each(["TRELLO_ENABLED_TOOLS", "TRELLO_DISABLED_TOOLS"])(
       "rejects every invalid entry in %s without echoing untrusted values",
       (setting) => {
-        for (const [value, diagnostic] of [
-          ["", "Entry 1 is blank"],
-          ["  ", "Entry 1 is blank"],
-          [",card_get", "Entry 1 is blank"],
-          ["card_get,", "Entry 2 is blank"],
-          ["card_get,,board_lists", "Entry 2 is blank"],
-          ["card_get,  ,board_lists", "Entry 2 is blank"],
-          ["Card_Get", "Entry 1 is unknown"],
-          ["trello_card_get", "Entry 1 is unknown"],
-          ["card_*", "Entry 1 is unknown"],
-          ["card_get board_lists", "Entry 1 is unknown"],
-          ["card_get,?token=synthetic-secret", "Entry 2 is unknown"],
+        for (const [value, position, reason] of [
+          ["", 1, "blank"],
+          ["  ", 1, "blank"],
+          [",card_get", 1, "blank"],
+          ["card_get,", 2, "blank"],
+          ["card_get,,board_lists", 2, "blank"],
+          ["card_get,  ,board_lists", 2, "blank"],
+          ["Card_Get", 1, "unknown"],
+          ["trello_card_get", 1, "unknown"],
+          ["card_*", 1, "unknown"],
+          ["card_get board_lists", 1, "unknown"],
+          ["card_get,?token=synthetic-secret", 2, "unknown"],
         ] as const) {
-          const parse = () => loadConfig({ ...baseEnv, [setting]: value });
-          expect(parse).toThrow(setting);
-          expect(parse).toThrow(diagnostic);
-          expect(parse).not.toThrow(/synthetic-secret/);
+          expect(issuesFor({ ...baseEnv, [setting]: value })).toStrictEqual([
+            { setting, position, reason },
+          ]);
         }
       },
     );
@@ -300,5 +310,114 @@ describe("loadConfig", () => {
         TRELLO_ATTACHMENT_UPLOAD_ROOT: "uploads",
       }),
     ).toThrow();
+  });
+});
+
+describe("configurationIssues", () => {
+  it("distinguishes absent required credentials from provided empty values", () => {
+    expect(issuesFor({})).toStrictEqual([
+      { setting: "TRELLO_API_KEY", reason: "missing" },
+      { setting: "TRELLO_TOKEN", reason: "missing" },
+    ]);
+    expect(issuesFor({ TRELLO_API_KEY: "", TRELLO_TOKEN: "" })).toStrictEqual([
+      { setting: "TRELLO_API_KEY", reason: "invalid" },
+      { setting: "TRELLO_TOKEN", reason: "invalid" },
+    ]);
+  });
+
+  it.each([
+    ["TRANSPORT", "fixture-invalid-transport"],
+    ["PORT", "70000"],
+    ["TRELLO_RETRY_MAX_ATTEMPTS", "1.5"],
+    ["LOG_LEVEL", "fixture-invalid-log-level"],
+  ])("reports invalid %s as a whole-setting error", (setting, value) => {
+    expect(issuesFor({ ...baseEnv, [setting]: value })).toStrictEqual([
+      { setting, reason: "invalid" },
+    ]);
+  });
+
+  it("includes safe guidance for a relative attachment root", () => {
+    const root = "fixture-private/relative-path";
+    const issues = issuesFor({
+      ...baseEnv,
+      TRELLO_ATTACHMENT_UPLOAD_ROOT: root,
+    });
+    expect(issues).toStrictEqual([
+      {
+        setting: "TRELLO_ATTACHMENT_UPLOAD_ROOT",
+        reason: "invalid",
+        message: expect.stringContaining("absolute path"),
+      },
+    ]);
+    expect(JSON.stringify(issues)).not.toContain(root);
+  });
+
+  it("describes a tokenless non-loopback bind as an invalid combination", () => {
+    const host = "fixture-private.example";
+    const issues = issuesFor({ ...baseEnv, HOST: host });
+    expect(issues).toStrictEqual([
+      {
+        setting: "MCP_AUTH_TOKEN",
+        reason: "invalid",
+        message: expect.stringMatching(
+          /MCP_AUTH_TOKEN.*HOST=127\.0\.0\.1.*ALLOW_UNAUTHENTICATED_EXPOSURE=true/,
+        ),
+      },
+    ]);
+    expect(JSON.stringify(issues)).not.toContain(host);
+  });
+
+  it("reports original positions for invalid origins alongside exposure errors", () => {
+    const badOrigin = "https://app.example/path?token=fixture-origin-secret";
+    const issues = issuesFor({
+      ...baseEnv,
+      HOST: "192.0.2.1",
+      MCP_ALLOWED_ORIGINS: ` , https://app.example, , ${badOrigin}, *, `,
+    });
+    expect(issues).toStrictEqual([
+      {
+        setting: "MCP_ALLOWED_ORIGINS",
+        position: 4,
+        reason: "invalid",
+        message: expect.stringContaining("exact browser origin"),
+      },
+      {
+        setting: "MCP_ALLOWED_ORIGINS",
+        position: 5,
+        reason: "invalid",
+        message: expect.stringContaining("exact browser origin"),
+      },
+      {
+        setting: "MCP_AUTH_TOKEN",
+        reason: "invalid",
+        message: expect.stringContaining("non-loopback HTTP bind"),
+      },
+    ]);
+    expect(JSON.stringify(issues)).not.toContain("fixture-origin-secret");
+    expect(JSON.stringify(issues)).not.toContain("https://app.example");
+  });
+
+  it("aggregates setting and entry errors without including submitted values", () => {
+    const token = "fixture-private-trello-token";
+    const bearer = "fixture-private-bearer";
+    const transport = "fixture-private-transport";
+    const unknown = "fixture-private-tool-name";
+    const issues = issuesFor({
+      TRELLO_TOKEN: token,
+      MCP_AUTH_TOKEN: bearer,
+      TRANSPORT: transport,
+      TRELLO_ENABLED_TOOLS: `card_get, ,${unknown}`,
+      TRELLO_DISABLED_TOOLS: `${token},board_lists`,
+    });
+    expect(issues).toStrictEqual([
+      { setting: "TRANSPORT", reason: "invalid" },
+      { setting: "TRELLO_API_KEY", reason: "missing" },
+      { setting: "TRELLO_ENABLED_TOOLS", position: 2, reason: "blank" },
+      { setting: "TRELLO_ENABLED_TOOLS", position: 3, reason: "unknown" },
+      { setting: "TRELLO_DISABLED_TOOLS", position: 1, reason: "unknown" },
+    ]);
+    for (const value of [token, bearer, transport, unknown]) {
+      expect(JSON.stringify(issues)).not.toContain(value);
+    }
   });
 });

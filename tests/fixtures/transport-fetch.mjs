@@ -1,4 +1,12 @@
+import { tracingChannel } from "node:diagnostics_channel";
 import { appendFileSync } from "node:fs";
+
+// Observe attempts to start an HTTP listener before it could serve readiness.
+if (process.env.FIXTURE_CHECK_NO_LISTENER === "1") {
+  tracingChannel("net.server.listen").asyncStart.subscribe(() => {
+    process.stderr.write("Unexpected HTTP listener attempt\n");
+  });
+}
 
 // Preload only in the server child process. No request can reach the network.
 globalThis.fetch = async (input, init) => {

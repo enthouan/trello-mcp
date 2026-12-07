@@ -6,6 +6,15 @@ import { allTools } from "./trello/tools.js";
 
 export { TransportConfigSchema };
 
+const configurationGuidance = {
+  TRELLO_ATTACHMENT_UPLOAD_ROOT:
+    "TRELLO_ATTACHMENT_UPLOAD_ROOT must be an absolute path.",
+  MCP_ALLOWED_ORIGINS:
+    "Use an exact browser origin with a scheme and host and no path, for example https://client.example.",
+  MCP_AUTH_TOKEN:
+    "A non-loopback HTTP bind requires MCP_AUTH_TOKEN. Set a bearer token, use HOST=127.0.0.1, or explicitly set ALLOW_UNAUTHENTICATED_EXPOSURE=true if access is secured elsewhere.",
+};
+
 const builtInToolNames = new Set(allTools.map(({ name }) => name));
 const ToolNamesSchema = z.string().transform((value, ctx) => {
   const names = new Set<string>();
@@ -17,7 +26,8 @@ const ToolNamesSchema = z.string().transform((value, ctx) => {
       // Identify the entry by position so a pasted credential never reaches logs.
       ctx.addIssue({
         code: "custom",
-        params: { position: index + 1, reason: name ? "unknown" : "blank" },
+        path: [index],
+        params: { reason: name ? "unknown" : "blank" },
         message: name
           ? `Entry ${index + 1} is unknown. Use an exact, case-sensitive name from the built-in tool catalog.`
           : `Entry ${index + 1} is blank. Supply a tool name or unset the variable.`,
@@ -67,7 +77,7 @@ const EnvironmentSchema = TransportConfigSchema.extend({
         .trim()
         .min(1)
         .refine(isAbsolute, {
-          message: "TRELLO_ATTACHMENT_UPLOAD_ROOT must be an absolute path.",
+          message: configurationGuidance.TRELLO_ATTACHMENT_UPLOAD_ROOT,
         })
         .optional(),
     )
@@ -77,19 +87,20 @@ const EnvironmentSchema = TransportConfigSchema.extend({
   MCP_ALLOWED_ORIGINS: z
     .string()
     .default("")
-    .transform((value) =>
-      value
-        .split(",")
-        .map((entry) => entry.trim())
-        .filter(Boolean),
-    )
+    .transform((value) => value.split(",").map((entry) => entry.trim()))
     .pipe(
-      z.array(
-        z.string().refine((origin) => parseHttpOrigin(origin) !== undefined, {
-          message:
-            "Use an exact browser origin with a scheme and host and no path, for example https://client.example.",
-        }),
-      ),
+      z
+        .array(
+          z
+            .string()
+            .refine(
+              (origin) =>
+                origin === "" || parseHttpOrigin(origin) !== undefined,
+              { message: configurationGuidance.MCP_ALLOWED_ORIGINS },
+            ),
+        )
+        // Keep blank entries through validation to preserve diagnostic positions.
+        .transform((origins) => origins.filter(Boolean)),
     ),
   ALLOW_UNAUTHENTICATED_EXPOSURE: z
     .enum(["true", "false"])
@@ -111,8 +122,7 @@ const ConfigSchema = EnvironmentSchema.refine(
     config.ALLOW_UNAUTHENTICATED_EXPOSURE,
   {
     path: ["MCP_AUTH_TOKEN"],
-    message:
-      "A non-loopback HTTP bind requires MCP_AUTH_TOKEN. Set a bearer token, use HOST=127.0.0.1, or explicitly set ALLOW_UNAUTHENTICATED_EXPOSURE=true if access is secured elsewhere.",
+    message: configurationGuidance.MCP_AUTH_TOKEN,
   },
 ).transform(({ TRELLO_ENABLED_TOOLS, TRELLO_DISABLED_TOOLS, ...config }) => ({
   ...config,
@@ -125,25 +135,49 @@ const ConfigSchema = EnvironmentSchema.refine(
 
 export type Config = z.infer<typeof ConfigSchema>;
 
+type ConfigurationSetting = keyof typeof EnvironmentSchema.shape;
+type ConfigurationIssueReason = "blank" | "unknown" | "missing" | "invalid";
+
+export type ConfigurationIssue = {
+  setting: ConfigurationSetting;
+  reason: ConfigurationIssueReason;
+  position?: number;
+  message?: string;
+};
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return ConfigSchema.parse(env);
 }
 
-export function configurationIssues(error: z.ZodError) {
-  return error.issues.map((issue) => {
-    const setting = issue.path[0];
-    if (
-      issue.code === "custom" &&
-      issue.params &&
-      (setting === "TRELLO_ENABLED_TOOLS" ||
-        setting === "TRELLO_DISABLED_TOOLS")
+export function configurationIssues(
+  error: z.ZodError,
+  env: NodeJS.ProcessEnv,
+): ConfigurationIssue[] | undefined {
+  const guidance: Partial<Record<ConfigurationSetting, string>> =
+    configurationGuidance;
+  const issues: ConfigurationIssue[] = [];
+  for (const issue of error.issues) {
+    const [key, index] = issue.path;
+    if (typeof key !== "string" || !Object.hasOwn(EnvironmentSchema.shape, key))
+      return undefined;
+
+    const setting = key as ConfigurationSetting;
+    const diagnostic: ConfigurationIssue = { setting, reason: "invalid" };
+    if (issue.code === "custom") {
+      const reason: unknown = issue.params?.reason;
+      if (reason === "blank" || reason === "unknown")
+        diagnostic.reason = reason;
+      const message = guidance[setting];
+      if (message) diagnostic.message = message;
+    } else if (
+      issue.code === "invalid_type" &&
+      (setting === "TRELLO_API_KEY" || setting === "TRELLO_TOKEN") &&
+      env[setting] === undefined
     ) {
-      return {
-        setting,
-        position: issue.params.position,
-        reason: issue.params.reason,
-      };
+      diagnostic.reason = "missing";
     }
-    return { setting, reason: issue.message };
-  });
+    if (typeof index === "number") diagnostic.position = index + 1;
+    issues.push(diagnostic);
+  }
+  return issues;
 }
