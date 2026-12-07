@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
@@ -28,9 +27,15 @@ const workflow = (filename: string) =>
   );
 
 describe("Docker Hub writer", () => {
-  it.each(["success", "login denied", "guard failed", "uncertain write"])(
-    "isolates publisher credentials and cleans up after %s",
-    async (outcome) => {
+  it.each([
+    [identity.version, "success"],
+    ["latest", "success"],
+    [identity.version, "login denied"],
+    [identity.version, "guard failed"],
+    ["latest", "uncertain write"],
+  ] as const)(
+    "copies the pinned graph to %s with isolated credentials (%s)",
+    async (tag, outcome) => {
       const root = mkdtempSync(join(tmpdir(), "test-regctl-"));
       const token = "test-only-token";
       const env = {
@@ -73,7 +78,7 @@ describe("Docker Hub writer", () => {
               "enthouan",
               "--pass-stdin",
             ]);
-            return outcome === "login denied" ? null : Buffer.alloc(0);
+            return outcome !== "login denied";
           }
           if (args[0] === "image") {
             expect(args).toEqual([
@@ -81,9 +86,9 @@ describe("Docker Hub writer", () => {
               "copy",
               "--force-recursive",
               `ghcr.io/enthouan/trello-mcp@${identity.digest}`,
-              `${destination}:${identity.version}`,
+              `${destination}:${tag}`,
             ]);
-            return outcome === "uncertain write" ? null : Buffer.alloc(0);
+            return outcome !== "uncertain write";
           }
           expect(args).toEqual([
             "config",
@@ -91,13 +96,13 @@ describe("Docker Hub writer", () => {
             "--docker-cred=false",
             "--docker-cert=false",
           ]);
-          return Buffer.alloc(0);
+          return true;
         },
       );
       try {
         const result = copyImage(
-          identity,
-          identity.version,
+          identity.digest,
+          tag,
           env,
           async () => {
             order.push("guard");
@@ -116,116 +121,6 @@ describe("Docker Hub writer", () => {
         } else {
           expect(await result).toBe(outcome === "success");
           expect(order).toEqual(["config", "registry", "guard", "image"]);
-        }
-        expect(existsSync(directory)).toBe(false);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    },
-  );
-
-  it.each([
-    "success",
-    "read failed",
-    "digest mismatch",
-    "guard failed",
-    "uncertain PUT",
-  ])(
-    "sets latest with just the original Hub index bytes after the ownership guard (%s)",
-    async (outcome) => {
-      // Keep the final newline and whitespace that reserializing the JSON would lose.
-      const index = Buffer.from(
-        '{  "schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": [] }\n',
-      );
-      const digest = `sha256:${createHash("sha256").update(index).digest("hex")}`;
-      const root = mkdtempSync(join(tmpdir(), "test-regctl-latest-"));
-      const token = "test-only-token";
-      const env = {
-        PATH: "/usr/bin",
-        DOCKERHUB_TEMP: root,
-        DOCKERHUB_USERNAME: "enthouan",
-        DOCKERHUB_TOKEN: token,
-        DOCKERHUB_CONFIRMED_REPOSITORY: destination,
-      };
-      const order: string[] = [];
-      let directory = "";
-      const run = (
-        file: string,
-        args: string[],
-        child: NodeJS.ProcessEnv,
-        input?: string | Buffer,
-        capture?: boolean,
-      ) => {
-        const command = args.slice(0, 2).join(" ");
-        order.push(command);
-        directory = child.HOME ?? "";
-        expect(file).toBe(join(root, "regctl"));
-        expect(Object.values(child)).not.toContain(token);
-        expect(args.join(" ")).not.toContain(token);
-        if (command === "manifest get") {
-          expect(args).toEqual([
-            "manifest",
-            "get",
-            "--format",
-            "raw-body",
-            `${destination}@${digest}`,
-          ]);
-          expect(input).toBeUndefined();
-          expect(capture).toBe(true);
-          if (outcome === "read failed") return null;
-          return outcome === "digest mismatch"
-            ? Buffer.from(index.toString().trimEnd())
-            : index;
-        }
-        expect(capture).toBeUndefined();
-        if (command === "manifest put") {
-          expect(args).toEqual([
-            "manifest",
-            "put",
-            "--content-type",
-            "application/vnd.oci.image.index.v1+json",
-            `${destination}:latest`,
-          ]);
-          expect(input).toEqual(index);
-          return outcome === "uncertain PUT" ? null : Buffer.alloc(0);
-        }
-        expect(["config set", "registry login"]).toContain(command);
-        expect(input).toBe(command === "registry login" ? token : undefined);
-        return Buffer.alloc(0);
-      };
-      try {
-        const result = copyImage(
-          { ...identity, digest },
-          "latest",
-          env,
-          async () => {
-            order.push("guard");
-            if (outcome === "guard failed") throw new Error("newer release");
-          },
-          run,
-        );
-        if (outcome === "read failed" || outcome === "digest mismatch") {
-          await expect(result).rejects.toThrow(
-            outcome === "read failed" ? "Unable to read" : "index bytes differ",
-          );
-          expect(order).toEqual(["config set", "manifest get"]);
-        } else if (outcome === "guard failed") {
-          await expect(result).rejects.toThrow("newer release");
-          expect(order).toEqual([
-            "config set",
-            "manifest get",
-            "registry login",
-            "guard",
-          ]);
-        } else {
-          expect(await result).toBe(outcome === "success");
-          expect(order).toEqual([
-            "config set",
-            "manifest get",
-            "registry login",
-            "guard",
-            "manifest put",
-          ]);
         }
         expect(existsSync(directory)).toBe(false);
       } finally {
@@ -256,7 +151,13 @@ describe("Docker Hub writer", () => {
       ],
     ] as const)
       await expect(
-        copyImage(identity, tag, { ...env, ...fields }, async () => {}, run),
+        copyImage(
+          identity.digest,
+          tag,
+          { ...env, ...fields },
+          async () => {},
+          run,
+        ),
       ).rejects.toThrow(message);
     expect(run).not.toHaveBeenCalled();
   });
@@ -266,15 +167,17 @@ describe("Docker Hub workflow integration", () => {
   const release = workflow("release.yml");
   const dockerhub = workflow("dockerhub.yml");
   const { preview, publish: writer } = dockerhub.jobs;
-  it("passes verified identity to an independent stable-only consumer", () => {
+  it("passes verified image outputs to the independent Docker Hub workflow", () => {
     expect(release.jobs["docker-hub"]).toMatchObject({
       needs: "image",
       permissions: { contents: "read" },
       uses: "./.github/workflows/dockerhub.yml",
       with: {
         tag: expression("github.ref_name"),
-        revision: expression("needs.image.outputs.revision"),
-        digest: expression("needs.image.outputs.digest"),
+        revision: expression("needs.image.outputs.revision || github.sha"),
+        digest: expression(
+          "needs.image.outputs.digest || needs.image.outputs.main-digest",
+        ),
         "tag-object": expression("needs.image.outputs.tag-object"),
       },
     });
@@ -304,7 +207,7 @@ describe("Docker Hub workflow integration", () => {
       writer.concurrency.group,
     );
   });
-  it("keeps preview secret-free and all Docker Hub writers in one queue", () => {
+  it("keeps the stable preview secret-free and serializes exact-tag publication", () => {
     expect(Object.keys(dockerhub.on).sort()).toEqual([
       "workflow_call",
       "workflow_dispatch",
@@ -337,8 +240,18 @@ describe("Docker Hub workflow integration", () => {
     expect(writer.env.EXPECTED_TAG_OBJECT).toBe(
       expression("needs.preview.outputs.tag-object"),
     );
+    expect(writer.steps[0]).toMatchObject({
+      if: "github.event_name == 'workflow_dispatch'",
+      env: {
+        ALLOW_RECOVERY: expression("vars.DOCKERHUB_ALLOW_MANUAL_RECOVERY"),
+      },
+      run: 'test "$ALLOW_RECOVERY" = true',
+    });
     for (const job of [preview, writer]) {
-      expect(job.steps[0].with).toMatchObject({
+      const checkout = job.steps.find((step: { uses?: string }) =>
+        step.uses?.startsWith("actions/checkout@"),
+      );
+      expect(checkout.with).toMatchObject({
         ref: expression("github.sha"),
         "fetch-depth": 0,
         "persist-credentials": false,
@@ -350,7 +263,7 @@ describe("Docker Hub workflow integration", () => {
       ).toBe(true);
     }
   });
-  it("isolates exact and latest writes around anonymous discovery, and verifies the pinned copier", () => {
+  it("isolates exact-tag writes from anonymous discovery, and verifies the pinned copier", () => {
     type Step = {
       env?: Record<string, string>;
       id?: string;
@@ -364,19 +277,16 @@ describe("Docker Hub workflow integration", () => {
     expect(commands.map((step) => step.run?.split(" ").at(-1))).toEqual([
       "exact",
       "discover",
-      "latest",
     ]);
     expect(
       steps.filter((step) =>
         JSON.stringify(step.env ?? {}).includes("secrets."),
       ),
-    ).toEqual([commands[0], commands[2]]);
-    for (const step of [commands[0], commands[2]]) {
-      expect(step?.env).toMatchObject({
-        DOCKERHUB_TEMP: expression("steps.regctl.outputs.directory"),
-        DOCKERHUB_TOKEN: expression("secrets.DOCKERHUB_TOKEN"),
-      });
-    }
+    ).toEqual([commands[0]]);
+    expect(commands[0]?.env).toMatchObject({
+      DOCKERHUB_TEMP: expression("steps.regctl.outputs.directory"),
+      DOCKERHUB_TOKEN: expression("secrets.DOCKERHUB_TOKEN"),
+    });
     const pin = steps.find((step) => step.id === "regctl");
     expect(pin?.env).toEqual({
       REGCTL_VERSION: "v0.11.7",

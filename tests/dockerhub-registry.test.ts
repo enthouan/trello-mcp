@@ -21,6 +21,7 @@ const hash = (bytes: Uint8Array) =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
 interface Options {
+  version?: string;
   legacy?: boolean;
   emptyInventory?: boolean;
   minMode?: boolean;
@@ -37,6 +38,7 @@ function graph(
   options: Options = {},
   host: "ghcr.io" | "docker.io" = "docker.io",
 ) {
+  const version = options.version ?? "1.0.5";
   const objects = new Map<string, Buffer<ArrayBuffer>>();
   const put = (kind: string, mediaType: string, body: unknown) => {
     const bytes =
@@ -219,7 +221,6 @@ describe("anonymous registry content verification", () => {
           host,
         );
         expect(await registry.tagDigest(version)).toBe(expected.digest);
-        expect(await registry.identity(expected.digest)).toEqual(expected);
         expect(
           (await registry.verify(expected)).platforms.map(
             ({ platform, digest }) => ({ platform, digest }),
@@ -233,6 +234,18 @@ describe("anonymous registry content verification", () => {
       }
     },
   );
+
+  it("verifies the main index against the latest label and exact revision on both platforms", async () => {
+    const { registry, expected } = graph({ version: "latest" });
+    expect(await registry.tagDigest("latest")).toBe(expected.digest);
+    expect((await registry.verify(expected)).platforms).toHaveLength(2);
+    await expect(
+      registry.verify({ ...expected, revision: "f".repeat(40) }),
+    ).rejects.toThrow();
+    await expect(
+      registry.verify({ ...expected, version: "main" }),
+    ).rejects.toThrow();
+  });
 
   it("distinguishes a matching index with a missing descendant from an absent tag", async () => {
     for (const key of graph().objects.keys()) {
