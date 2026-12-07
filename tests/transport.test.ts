@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { ToolSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
+  expectedToolDefinitions,
   inspectDiscovery,
   validateProtocolStdout,
 } from "../scripts/lib/mcp-discovery.js";
@@ -22,19 +22,10 @@ const cardId = "64b000000000000000000001";
 const version = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ).version as string;
-const inventory = allTools.map(({ name, description, inputSchema }) =>
-  ToolSchema.parse({
-    name,
-    description,
-    execution: { taskSupport: "forbidden" },
-    inputSchema: z.toJSONSchema(inputSchema, {
-      io: "input",
-      target: "draft-7",
-    }),
-  }),
-);
+const inventory = expectedToolDefinitions(allTools);
 const A = "board_lists";
 const B = "auth_whoami";
+const uploadTool = "card_attachment_upload";
 
 function events(output: string, event: string): Record<string, unknown>[] {
   // A pipe read can end in the middle of a record. Only parse complete lines.
@@ -52,12 +43,14 @@ function runStartup(env: NodeJS.ProcessEnv, argv: string[] = args) {
     timeout: 10000,
   });
 }
-const selected = inventory.filter(({ name }) => name === A || name === B);
+const selected = inventory.filter(({ name }) =>
+  [A, B, uploadTool].includes(name),
+);
 const cases = [
   { label: "default", selectors: {}, expected: inventory },
   {
     label: "allow only",
-    selectors: { TRELLO_ENABLED_TOOLS: `${A},${B}` },
+    selectors: { TRELLO_ENABLED_TOOLS: `${A},${B},${uploadTool}` },
     expected: selected,
   },
   {
@@ -104,7 +97,10 @@ describe.each(["stdio", "http"] as const)("%s compiled transport", (mode) => {
   it.each(cases)(
     "serves the $label catalog",
     async ({ selectors, expected }) => {
-      const server = await launchServer(mode, selectors);
+      const server = await launchServer(mode, {
+        LOG_LEVEL: "debug",
+        ...selectors,
+      });
       const ready = await vi.waitFor(
         () => {
           const records = events(server.stderr(), "server_ready");
@@ -171,6 +167,10 @@ describe.each(["stdio", "http"] as const)("%s compiled transport", (mode) => {
       }
       await server.stop();
       expect(events(server.stderr(), "server_ready")).toEqual([ready]);
+      // Each dispatched tool logs before it validates input or calls Trello.
+      const logs = mode === "stdio" ? server.stderr() : server.stdout();
+      const invocations = logs.match(/"msg":"tool invocation started"/g) ?? [];
+      expect(invocations).toHaveLength(names.includes(B) ? 1 : 0);
       expect(events(server.stdout(), "server_ready")).toEqual([]);
       if (mode === "stdio")
         validateProtocolStdout(Buffer.from(server.stdout()));

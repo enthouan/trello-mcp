@@ -23,6 +23,7 @@ import {
   decodeDiscoveryStderr,
   discoveryWriter,
   dockerClientEnvironment,
+  expectedToolDefinitions,
   inspectDiscovery,
   safeHealthEvidence,
   safeImageIdentity,
@@ -282,17 +283,7 @@ describe("credential-independent MCP discovery", () => {
       await client.connect(clientTransport);
       const result = await inspectDiscovery(
         client,
-        allTools.map(({ name, description, inputSchema }) =>
-          ToolSchema.parse({
-            name,
-            description,
-            execution: { taskSupport: "forbidden" },
-            inputSchema: z.toJSONSchema(inputSchema, {
-              io: "input",
-              target: "draft-7",
-            }),
-          }),
-        ),
+        expectedToolDefinitions(allTools),
         version,
       );
       expect(result.tools).toHaveLength(allTools.length);
@@ -310,6 +301,7 @@ describe("credential-independent MCP discovery", () => {
           ({ name }) => name === definition.name,
         );
         expect(actual?.description).toBe(definition.description);
+        expect(actual?.annotations).toEqual(definition.annotations);
         expect(actual?.inputSchema).toEqual(
           z.toJSONSchema(definition.inputSchema, {
             io: "input",
@@ -372,9 +364,17 @@ describe("credential-independent MCP discovery", () => {
   });
 
   it("rejects stale descriptions, schemas, or metadata with unchanged names and version", async () => {
+    const annotations = {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    };
     const expected = ToolSchema.parse({
       name: "read",
       description: "Read one card",
+      annotations,
+      execution: { taskSupport: "forbidden" },
       inputSchema: {
         type: "object",
         properties: { id: { type: "string" } },
@@ -384,7 +384,17 @@ describe("credential-independent MCP discovery", () => {
     for (const stale of [
       { ...expected, description: "Old description" },
       { ...expected, inputSchema: { ...expected.inputSchema, required: [] } },
-      { ...expected, annotations: { openWorldHint: false } },
+      { ...expected, execution: { taskSupport: "required" } },
+      { ...expected, annotations: undefined },
+      {
+        ...expected,
+        annotations: {
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+        },
+      },
+      { ...expected, annotations: { ...annotations, openWorldHint: false } },
     ]) {
       const client = {
         getServerVersion: () => ({ version }),

@@ -40,22 +40,63 @@ afterEach(() => {
 });
 
 describe("historical discovery expectations", () => {
+  const legacy = [
+    "<!-- tools:start -->",
+    "**2 tools** are registered.",
+    "",
+    "| Name | When to use | Key inputs |",
+    "| --- | --- | --- |",
+    "| `custom` | x \\| y |  |",
+    "| `old` | x | z |",
+    "<!-- tools:end -->",
+  ].join("\n");
+  const annotated = [
+    "<!-- tools:start -->",
+    "**1 tools** are registered.",
+    "",
+    "| Name | When to use | Key inputs | Behavior |",
+    "| --- | --- | --- | --- |",
+    "| `current` | x | y | Read-only |",
+    "<!-- tools:end -->",
+  ].join("\n");
+
   it("reads the full generated runtime catalog as data", () => {
     expect(releaseToolNames(catalog.replaceAll("\n", "\r\n"))).toEqual(
       allTools.map((tool) => tool.name),
     );
     expect(releaseToolNames(catalog)).toContain("card_attachment_upload");
-    const small =
-      "<!-- tools:start -->\n**2 tools** are registered.\n\n| Name | When to use | Key inputs |\n| --- | --- | --- |\n| `custom` | x | y |\n| `old` | x | z |\n<!-- tools:end -->";
-    expect(releaseToolNames(small)).toEqual(["custom", "old"]);
   });
+
+  it("accepts the original three-column layout for older tags", () => {
+    expect(releaseToolNames(legacy)).toEqual(["custom", "old"]);
+  });
+
   it.each([
-    catalog.replace("<!-- tools:end -->", ""),
-    `${catalog}\n<!-- tools:end -->`,
-    catalog.replace(/\*\*\d+ tools\*\*/, "**1 tools**"),
-    catalog.replace("| `card_attachment_upload` |", "| `auth_whoami` |"),
-    catalog.replace("| `auth_whoami` |", "| broken |"),
-  ])("rejects missing, ambiguous or malformed catalogs", (data) => {
+    ["missing marker", catalog.replace("<!-- tools:end -->", "")],
+    ["duplicate marker", `${catalog}\n<!-- tools:end -->`],
+    ["wrong count", catalog.replace(/\*\*\d+ tools\*\*/, "**1 tools**")],
+    [
+      "duplicate name",
+      catalog.replace("| `card_attachment_upload` |", "| `auth_whoami` |"),
+    ],
+    ["malformed name", catalog.replace("| `auth_whoami` |", "| broken |")],
+    ["unknown header", annotated.replace(" Behavior |", " Other |")],
+    [
+      "wrong separator",
+      annotated.replace("| --- | --- | --- | --- |", "| --- | --- | --- |"),
+    ],
+    ["omitted behavior", annotated.replace(" Read-only |", "")],
+    ["blank behavior", annotated.replace("Read-only", "")],
+    [
+      "extra column in annotated row",
+      annotated.replace(" Read-only |", " Read-only | extra |"),
+    ],
+    [
+      "extra column in legacy row",
+      legacy.replace("| x | z |", "| x | z | extra |"),
+    ],
+    ["unescaped pipe", legacy.replace("x \\| y", "x | y")],
+  ])("rejects a catalog with %s", (_reason, data) => {
     expect(() => releaseToolNames(data)).toThrow(/release README tool/);
   });
 });

@@ -4,6 +4,11 @@ import {
   type ClientSetup,
   getClientSetup,
 } from "../docs/setup-recipes.js";
+import {
+  describeToolBehavior,
+  toolBehaviorLabels,
+  toolRepeatLabels,
+} from "../docs/tool-behavior.js";
 import { allTools } from "../src/trello/tools.js";
 
 const toolsStartMarker = "<!-- tools:start -->";
@@ -163,11 +168,16 @@ function inputKeys(tool: (typeof allTools)[number]): string {
 }
 
 function toolTable(): string {
-  const rows = ["| Name | When to use | Key inputs |", "| --- | --- | --- |"];
+  const rows = [
+    "| Name | When to use | Key inputs | Behavior |",
+    "| --- | --- | --- | --- |",
+  ];
 
   for (const tool of allTools) {
+    const { label, repeat } = describeToolBehavior(tool.annotations);
+    const behavior = repeat ? `${label} · ${repeat}` : label;
     rows.push(
-      `| \`${escapeTableCell(tool.name)}\` | ${escapeTableCell(tool.description)} | ${escapeTableCell(inputKeys(tool))} |`,
+      `| \`${escapeTableCell(tool.name)}\` | ${escapeTableCell(tool.description)} | ${escapeTableCell(inputKeys(tool))} | ${escapeTableCell(behavior)} |`,
     );
   }
 
@@ -195,7 +205,7 @@ function replaceReadmeCatalog(readmeSource: string, table: string): string {
 
   const catalog = [
     toolsStartMarker,
-    `**${allTools.length} tools** are registered. Names, descriptions, and key inputs are generated from \`allTools\`.`,
+    `**${allTools.length} tools** are registered. Names, descriptions, key inputs, and behavior are generated from \`allTools\`.`,
     "",
     table,
     toolsEndMarker,
@@ -1095,9 +1105,11 @@ async function expectedFiles(): Promise<GeneratedFile[]> {
           'import ToolCatalog from "../../../components/ToolCatalog.astro";',
           'import { CATEGORY_COUNT, TOOL_COUNT } from "../../../data/tool-catalog.js";',
           "",
-          "The built-in catalog contains **{TOOL_COUNT} tools across {CATEGORY_COUNT} focused areas**. Names, descriptions, and inputs come from the same definitions the server registers. An instance with [tool selection](/reference/configuration/#tool-selection) configured advertises only the names it accepts.",
+          "The built-in catalog contains **{TOOL_COUNT} tools across {CATEGORY_COUNT} focused areas**. Names, descriptions, inputs, and behavior come from the same definitions the server registers. An instance with [tool selection](/reference/configuration/#tool-selection) configured advertises only the names it accepts.",
           "",
-          "“Read only” means the tool does not intentionally change Trello. “Writes data” covers creates, updates, assignments, moves, and reversible state changes. “Permanent delete” identifies calls that remove a Trello resource rather than archive or detach it. Tool handlers return JSON-serializable data to the MCP client.",
+          `**${toolBehaviorLabels.read}** tools read Trello state. **${toolBehaviorLabels.additive}** tools add resources or associations. **${toolBehaviorLabels.destructive}** covers updates, moves, clears, and deletions. Tool descriptions flag permanent deletion.`,
+          "",
+          `Every tool interacts with Trello, including server-local uploads. For mutations, **${toolRepeatLabels.idempotent}** means an identical repeat is expected to leave Trello as the first call left it. **${toolRepeatLabels.mayChange}** also covers operations with uncertain repeat behavior. Follow your client's approval and retry policy for every tool.`,
           "",
           "Search by tool name, purpose, result, or input, or narrow the catalog by category and behavior. Every tool has a direct link. Example prompts use placeholder names and contain no credentials or account data.",
           "",

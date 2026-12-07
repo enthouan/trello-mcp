@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PagingInput, pagingQuery } from "../utils/pagination.js";
 import { defineTool } from "../utils/tool.js";
+import { trelloAnnotations } from "./annotations.js";
 import {
   DEFAULT_BOARD_FIELDS,
   DEFAULT_CARD_COLLECTION_FIELDS,
@@ -72,6 +73,7 @@ function memberPath(memberId: string): string {
 export const memberTools = [
   defineTool({
     name: "member_get",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use after member search or board member listing to inspect a Trello member profile by id, username, or me before assignment or auditing.",
     inputSchema: MemberIdInput.merge(MemberFieldsInput),
@@ -84,6 +86,7 @@ export const memberTools = [
   }),
   defineTool({
     name: "member_boards",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need boards associated with a known Trello member by id, username, or me; results are limited to boards visible to the configured token.",
     inputSchema: MemberBoardsInput,
@@ -96,6 +99,7 @@ export const memberTools = [
   }),
   defineTool({
     name: "member_cards",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need cards assigned to a known Trello member by id, username, or me; private board cards require token access to those boards.",
     inputSchema: MemberCardsInput,
@@ -115,6 +119,7 @@ export const memberTools = [
   }),
   defineTool({
     name: "member_workspaces",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need Trello workspaces associated with a known member by id, username, or me; workspace visibility and role permissions constrain results.",
     inputSchema: MemberWorkspacesInput,

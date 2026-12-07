@@ -26,17 +26,56 @@ test("tool catalog filters by search, category, and behavior", async ({
   await expect(catalog.locator("[data-tool-card]:visible")).toHaveCount(10);
 
   await reset.click();
-  await behavior.selectOption("write");
+  await behavior.selectOption({ label: "Read-only" });
+  await expect(status).toHaveText("40 of 77 tools shown");
+  const read = catalog
+    .locator("#card_get")
+    .getByRole("group", { name: "Tool behavior" });
+  await expect(read).toHaveText("Read-only");
+
+  await reset.click();
+  await behavior.selectOption({ label: "All mutations" });
   await expect(status).toHaveText("37 of 77 tools shown");
   await expect(catalog.locator('[data-tool-name="card_create"]')).toBeVisible();
   await expect(catalog.locator('[data-tool-name="card_get"]')).toBeHidden();
 
   await reset.click();
-  await behavior.selectOption("delete");
-  await expect(status).toHaveText("6 of 77 tools shown");
+  await behavior.selectOption({ label: "Additive" });
+  await expect(status).toHaveText("10 of 77 tools shown");
+  const creation = catalog
+    .locator("#card_create")
+    .getByRole("group", { name: "Tool behavior" });
+  await expect(creation).toBeVisible();
+  await expect(creation.getByText("Additive", { exact: true })).toBeVisible();
   await expect(
-    catalog.getByText("Permanent delete", { exact: true }),
-  ).toHaveCount(6);
+    creation.getByText("May change on repeat", { exact: true }),
+  ).toBeVisible();
+
+  await reset.click();
+  await behavior.selectOption({ label: "May overwrite or remove" });
+  await expect(status).toHaveText("27 of 77 tools shown");
+  const setter = catalog
+    .locator("#card_checklist_item_set_checked")
+    .getByRole("group", { name: "Tool behavior" });
+  await expect(
+    setter.getByText("May overwrite or remove", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    setter.getByText("No added effect on repeat", { exact: true }),
+  ).toBeVisible();
+  const upload = catalog
+    .locator("#card_attachment_upload")
+    .getByRole("group", { name: "Tool behavior" });
+  await expect(
+    upload.getByText("May overwrite or remove", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    upload.getByText("May change on repeat", { exact: true }),
+  ).toBeVisible();
+  await expect(catalog.locator("#card_delete")).toContainText(
+    "permanently delete a Trello card",
+  );
+  await expect(catalog.locator("#card_create")).toBeHidden();
 
   await reset.click();
   await search.fill("no-such-trello-tool-or-input");
@@ -78,9 +117,14 @@ test("tool inputs expand from keyboard and remain complete without JavaScript", 
     await expect(noScriptPage.locator("[data-tool-card]")).toHaveCount(77);
     await expect(noScriptPage.locator("[data-tool-group]")).toHaveCount(13);
     await expect(noScriptPage.locator("[data-catalog-controls]")).toBeHidden();
+    const createCard = noScriptPage.locator("#card_create");
+    await expect(createCard).toBeVisible();
     await expect(
-      noScriptPage.locator('[data-tool-name="card_create"]'),
+      createCard.getByText("May change on repeat", { exact: true }),
     ).toBeVisible();
+    await expect(noScriptPage.locator("#card_delete")).toContainText(
+      "permanently delete a Trello card",
+    );
   } finally {
     await context.close();
   }
@@ -95,6 +139,9 @@ test("catalog filters and expanded cards fit 390px and 320px viewports", async (
       await gotoLoaded(page, "/reference/tools/");
       const catalog = page.locator("[data-tool-catalog]");
       const controls = catalog.locator("[data-catalog-controls]");
+      await page
+        .getByRole("combobox", { name: "Behavior" })
+        .selectOption({ label: "May overwrite or remove" });
       await page
         .getByRole("searchbox", { name: "Search tools" })
         .fill("filePath");

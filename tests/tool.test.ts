@@ -1,16 +1,16 @@
+import { ToolAnnotationsSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { authTools } from "../src/trello/auth.js";
-import { boardTools } from "../src/trello/boards.js";
-import { cardTools } from "../src/trello/cards.js";
-import { customFieldTools } from "../src/trello/custom-fields.js";
-import { labelTools } from "../src/trello/labels.js";
-import { listTools } from "../src/trello/lists.js";
-import { memberTools } from "../src/trello/members.js";
-import { searchTools } from "../src/trello/search.js";
-import { workspaceTools } from "../src/trello/workspaces.js";
+import { allTools } from "../src/trello/tools.js";
 import { PermissionError } from "../src/utils/errors.js";
 import { defineTool, registerTool } from "../src/utils/tool.js";
+
+const fixtureAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+};
 
 const logger = {
   child: () => logger,
@@ -48,6 +48,7 @@ describe("registerTool", () => {
     const tool = defineTool({
       name: "test_tool",
       description: "test",
+      annotations: fixtureAnnotations,
       inputSchema: z.object({ id: z.string().min(1) }),
       handler,
     });
@@ -63,11 +64,12 @@ describe("registerTool", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it("wraps successful handler output as JSON text content", async () => {
+  it("forwards annotations unchanged and wraps successful output as JSON text", async () => {
     const { server, handlers } = fakeServer();
     const tool = defineTool({
       name: "test_tool",
       description: "test",
+      annotations: fixtureAnnotations,
       inputSchema: z.object({ id: z.string() }),
       handler: async ({ id }) => ({ id }),
     });
@@ -77,6 +79,9 @@ describe("registerTool", () => {
       logger: logger as never,
     });
 
+    expect(server.registerTool.mock.calls[0]?.[1].annotations).toBe(
+      fixtureAnnotations,
+    );
     await expect(handlers[0]?.({ id: "card1" })).resolves.toEqual({
       content: [
         { type: "text", text: JSON.stringify({ id: "card1" }, null, 2) },
@@ -89,6 +94,7 @@ describe("registerTool", () => {
     const tool = defineTool({
       name: "test_permission_tool",
       description: "test",
+      annotations: fixtureAnnotations,
       inputSchema: z.object({ boardId: z.string() }),
       handler: async ({ boardId }) => {
         throw new PermissionError(
@@ -124,6 +130,7 @@ describe("registerTool", () => {
     const tool = defineTool({
       name: "test_private_error",
       description: "test",
+      annotations: fixtureAnnotations,
       inputSchema: z.object({ cardId: z.string() }),
       handler: async ({ cardId }) => {
         throw new PermissionError(`Trello denied access to card ${cardId}.`, {
@@ -163,24 +170,125 @@ describe("registerTool", () => {
 
 describe("Trello tool names", () => {
   it("omit the redundant server prefix and remain unique MCP names", () => {
-    const names = [
-      ...authTools,
-      ...boardTools,
-      ...workspaceTools,
-      ...memberTools,
-      ...listTools,
-      ...cardTools,
-      ...labelTools,
-      ...customFieldTools,
-      ...searchTools,
-    ].map((tool) => tool.name);
+    const names = allTools.map(({ name }) => name);
 
-    expect(names.length).toBeGreaterThan(0);
+    expect(names).toHaveLength(77);
     expect(names.every((name) => !name.startsWith("trello_"))).toBe(true);
     expect(new Set(names).size).toBe(names.length);
 
     for (const name of names) {
       expect(name).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    }
+  });
+});
+
+describe("Trello tool annotations", () => {
+  it("declares all four MCP hints and marks every tool as open-world", () => {
+    for (const { name, annotations } of allTools) {
+      expect(ToolAnnotationsSchema.parse(annotations), name).toMatchObject({
+        readOnlyHint: expect.any(Boolean),
+        destructiveHint: expect.any(Boolean),
+        idempotentHint: expect.any(Boolean),
+        openWorldHint: true,
+      });
+    }
+  });
+
+  it.each([
+    {
+      effect: "read token metadata, collections, and search results",
+      names: ["auth_token_info", "board_cards", "search"],
+      hints: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+      },
+    },
+    {
+      effect: "create resources or comments that can be duplicated",
+      names: ["card_create", "card_comment_add", "card_label_create_and_add"],
+      hints: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+    },
+    {
+      effect: "add existing associations with unspecified replay effects",
+      names: ["card_label_add", "card_member_add"],
+      hints: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+      },
+    },
+    {
+      effect:
+        "replace or clear an exact value, archive state, or checked state",
+      names: [
+        "card_update",
+        "card_archive",
+        "list_archive",
+        "card_due_date_set",
+        "card_checklist_item_set_checked",
+        "card_cover_set",
+        "card_custom_field_set",
+        "card_custom_field_clear",
+      ],
+      hints: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+      },
+    },
+    {
+      effect: "delete a resource or remove a specific association only once",
+      names: [
+        "card_delete",
+        "label_delete",
+        "card_label_remove",
+        "card_member_remove",
+      ],
+      hints: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+      },
+    },
+    {
+      effect: "recompute relative positions or move a list and its cards",
+      names: [
+        "card_position_set",
+        "card_move",
+        "list_update",
+        "list_move_to_board",
+        "card_checklist_update",
+        "card_checklist_item_update",
+        "card_checklist_item_move",
+      ],
+      hints: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
+    },
+    {
+      effect:
+        "create attachments and allow setCover to replace the current cover",
+      names: ["card_attachment_add_url", "card_attachment_upload"],
+      hints: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
+    },
+  ])("marks tools that $effect", ({ names, hints }) => {
+    for (const name of names) {
+      const tool = allTools.find((candidate) => candidate.name === name);
+      expect(tool?.annotations, name).toEqual({
+        ...hints,
+        openWorldHint: true,
+      });
     }
   });
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineTool } from "../utils/tool.js";
 import { ActionAuditInput, buildActionAuditQuery } from "./actions.js";
+import { trelloAnnotations } from "./annotations.js";
 import {
   DEFAULT_BOARD_FIELDS,
   DEFAULT_MEMBER_FIELDS,
@@ -62,6 +63,7 @@ function workspacePath(workspaceId: string): string {
 export const workspaceTools = [
   defineTool({
     name: "list_workspaces",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use first when the user asks to show Trello workspaces or needs to choose a workspace before drilling into its boards or members.",
     inputSchema: ListWorkspacesInput,
@@ -82,6 +84,7 @@ export const workspaceTools = [
   }),
   defineTool({
     name: "workspace_get",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need basic Trello workspace metadata, such as display name, description, URL, website, board ids, or preferences.",
     inputSchema: WorkspaceIdInput.merge(WorkspaceFieldsInput),
@@ -96,6 +99,7 @@ export const workspaceTools = [
   }),
   defineTool({
     name: "workspace_boards",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need boards in a known Trello workspace so the user can drill into a workspace board.",
     inputSchema: WorkspaceBoardsInput,
@@ -112,6 +116,7 @@ export const workspaceTools = [
   }),
   defineTool({
     name: "workspace_members",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need members in a known Trello workspace before assignment, auditing, or permission review.",
     inputSchema: WorkspaceMembersInput,
@@ -131,6 +136,7 @@ export const workspaceTools = [
   }),
   defineTool({
     name: "workspace_actions",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when auditing recent activity or comments across a Trello workspace; use filter, limit, page, since, before, and fields to keep large histories bounded.",
     inputSchema: WorkspaceActionsInput,

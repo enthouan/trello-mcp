@@ -13,6 +13,7 @@ import {
 } from "../scripts/lib/docker-registry-tools.js";
 import { loadConfig } from "../src/config.js";
 import { createServer } from "../src/server.js";
+import { trelloAnnotations } from "../src/trello/annotations.js";
 import { TrelloClient } from "../src/trello/client.js";
 import { allTools } from "../src/trello/tools.js";
 import type { ToolDefinition } from "../src/utils/tool.js";
@@ -48,6 +49,7 @@ function syntheticTool(
   return {
     name,
     description,
+    annotations: trelloAnnotations.readOnly,
     inputSchema,
     handler: vi.fn(async () => ({})),
   };
