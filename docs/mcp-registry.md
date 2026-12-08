@@ -363,12 +363,16 @@ release retries repair the commit alias and the minor alias when the release
 still owns that minor line. Retry the newer release to repair a minor alias it
 owns, even when an older release's Registry publication remains outstanding.
 
-The stable release also starts a separate [Docker Hub mirror](docker-hub-mirror.md)
-from the successful image job’s verified revision and digest. Its writer uses
-a separate queue and environment. Record the GHCR image, official Registry
-entry and secondary mirror outcomes individually. Complete the primary release
-once its existing gates pass, including when the mirror needs approval or repair.
-Use mirror-only recovery for a secondary failure.
+The stable release also [publishes to Docker Hub](dockerhub.md) using the
+revision and digest verified by the GHCR image job. Docker Hub publication uses
+the protected `dockerhub` environment. A stable release publishes the exact
+version there. The `latest` tag follows published `main` builds on both registries.
+Record the GHCR, official Registry and Docker Hub results individually.
+Complete the primary release once its existing gates pass. For tags that use
+the current exact-version-only workflow, retry the failed Docker Hub job in its original run
+(`dockerhub / preview` or `dockerhub / publish`). Reviewed `main` supports
+manual previews. Historical backfills, tags that used the former stable
+`latest` policy, and repairs requiring newer tooling follow the [emergency manual publication procedure](dockerhub.md#emergency-manual-publication).
 
 The ancestry gate verifies release lineage for this workflow. Registry OIDC
 authorizes the owner's namespace, so repository write access must remain
@@ -395,6 +399,98 @@ and GitHub Release URL. Static tests and local validation do not prove a
 production OIDC publication succeeded. Do not call the release complete or
 close its tracking issue until that evidence exists. Close a broader milestone
 only when its other acceptance criteria and issues are also complete.
+
+## Create the GitHub Release
+
+Use the [shared release example](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/references/release-notes-example.md)
+after the stable tag's image and official Registry checks pass. In Bash, set
+`version` (without `v`), `revision` (the full commit SHA), and `digest` (the GHCR
+index digest) from the verified tag run. Set `hub_status` to `verified` when the
+[Docker Hub publication checks](dockerhub.md#release-and-verification) confirm the
+public exact tag has the same digest. Use `pending` while that copy awaits
+verification, or `disabled` for a release without Docker Hub publication.
+
+Render the notes in the tagged checkout. This step reads local metadata and
+the public registries. It extracts the reviewed section and appends installation
+and verification details using the release identities.
+
+```bash
+release_dir=$(mktemp -d) && (
+set -euo pipefail
+tag="v$version"
+repo=enthouan/trello-mcp
+test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$revision"
+corepack pnpm image:verify --version "$version" --revision "$revision" --digest "$digest"
+
+notes_file="$release_dir/candidate.md"
+git show "$tag:CHANGELOG.md" | awk -v heading="## $tag" '
+  /^## / { selected = ($0 == heading); if (selected) matches++; next }
+  selected { print; if (NF) content = 1 }
+  END { if (matches != 1 || !content) exit 1 }
+' > "$notes_file"
+
+hub_link=" · [Docker Hub](https://hub.docker.com/r/$repo)"
+case "$hub_status" in
+  verified)
+    curl --fail --silent --show-error "https://hub.docker.com/v2/repositories/$repo/tags/$version" |
+      jq -e --arg digest "$digest" '.digest == $digest' > /dev/null
+    hub_link+=" (\`docker.io/$repo:$version\`)"
+    ;;
+  pending)  hub_link+=" (publication of this version is pending verification)" ;;
+  disabled) hub_link="" ;;
+  *) echo "Expected verified, pending, or disabled for hub_status." >&2; exit 1 ;;
+esac
+
+cat >> "$notes_file" <<EOF
+
+### Installation
+
+Pull the verified GHCR image for \`linux/amd64\` or \`linux/arm64\`.
+
+\`\`\`sh
+docker pull ghcr.io/$repo:$version
+\`\`\`
+
+To build from [tagged source](https://github.com/$repo/tree/$tag), follow [Local stdio](https://trello-mcp.com/getting-started/stdio/).
+
+[Install with Docker Compose](https://trello-mcp.com/getting-started/docker/)$hub_link · [Set up your MCP client](https://trello-mcp.com/getting-started/clients/)
+
+### Verification
+
+- GHCR image digest: \`$digest\`
+- Source tag: [$tag](https://github.com/$repo/tree/$tag)
+- Source commit: [$revision](https://github.com/$repo/commit/$revision)
+
+Start the server and confirm the connected Trello account. [Verify through MCP](https://trello-mcp.com/getting-started/docker/#verify-through-mcp)
+EOF
+mv "$notes_file" "$release_dir/$tag-$revision.md"
+cat "$release_dir/$tag-$revision.md"
+)
+```
+
+Review the rendered notes before publishing. Create the release from its
+existing tag and supply only the notes file. GitHub provides the ZIP and tarball
+source links. Check the public release body, exact title and tag, and zero
+uploaded files before recording the URL. If publication was interrupted, read
+back the existing release before retrying.
+
+```bash
+(
+set -euo pipefail
+repo=enthouan/trello-mcp
+tag="v$version"
+notes_file="$release_dir/$tag-$revision.md"
+test -s "$notes_file"
+test "$(gh api "repos/$repo/commits/$tag" --jq .sha)" = "$revision"
+gh release create "$tag" --repo "$repo" --verify-tag --title "$tag" --notes-file "$notes_file"
+gh api "repos/$repo/releases/tags/$tag" |
+  jq -e --arg tag "$tag" --rawfile notes "$notes_file" '
+    def prose: gsub("\r\n"; "\n") | sub("^\n+"; "") | sub("\n+$"; "");
+    select(.tag_name == $tag and .name == $tag and .draft == false
+      and .prerelease == false and .assets == [] and .zipball_url and .tarball_url
+      and ((.body | prose) == ($notes | prose))) | .html_url'
+)
+```
 
 ## Recovery without rebuilding artifacts
 
@@ -447,7 +543,7 @@ GitHub documents [`queue: max`](https://docs.github.com/en/actions/how-tos/write
 but actionlint v1.7.12 rejects that key
 ([upstream compatibility issue](https://github.com/rhysd/actionlint/issues/680)).
 Until the installed version supports it, ignore only the exact unsupported-key
-diagnostic on `release.yml` and `docker-hub-mirror.yml`. Keep every other diagnostic and workflow enabled.
+diagnostic on `release.yml` and `dockerhub.yml`. Keep every other diagnostic and workflow enabled.
 `tests/mcp-registry.test.ts` requires the shared group, `queue: max`, and
 `cancel-in-progress: false`; do not remove the queue to appease an older linter.
 Remove the exception when actionlint gains support.
@@ -456,7 +552,7 @@ Remove the exception when actionlint gains support.
 corepack pnpm exec vitest run tests/mcp-registry.test.ts tests/workflow-actions.test.ts
 set -euo pipefail
 for workflow in .github/workflows/*.yml; do
-  if [[ "$workflow" == .github/workflows/release.yml || "$workflow" == .github/workflows/docker-hub-mirror.yml ]]; then
+  if [[ "$workflow" == .github/workflows/release.yml || "$workflow" == .github/workflows/dockerhub.yml ]]; then
     actionlint -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$' "$workflow"
   else
     actionlint "$workflow"

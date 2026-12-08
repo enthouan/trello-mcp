@@ -22,11 +22,14 @@ invocation:
 
 1. **Load runtime configuration at startup.** Zod validates the required
    `TRELLO_API_KEY` and `TRELLO_TOKEN`, transport choice, port, logging level,
-   attachment root, and rate-limit and retry settings. Invalid configuration
-   stops startup instead of producing a partially configured server.
+   attachment root, and rate-limit and retry settings. Before either transport
+   starts, the server resolves the enabled and disabled tool names against its
+   built-in catalog. Invalid entries stop startup. A valid selection can be empty.
 2. **Establish an MCP connection.** Before invoking a tool, the client
    initializes either a child process over `stdio` or an HTTP session at `/mcp`,
-   then requests the tool catalog and chooses a named tool.
+   then requests the tool catalog and chooses a named tool. Only selected
+   definitions are registered. Calling an excluded or unknown name returns
+   the top-level JSON-RPC error `-32602` (`Tool not found`) before a handler runs.
 3. **Validate tool input.** Each registered tool has a Zod input schema. Empty
    IDs, missing required values, unsupported enums, malformed URLs, and invalid
    field-specific combinations fail before a Trello request is sent. A
@@ -45,7 +48,7 @@ invocation:
 7. **Return an MCP result.** Tool results remain JSON-serializable and are
    returned as formatted JSON in MCP text content. Known validation,
    authentication, permission, not-found, rate-limit, and Trello API failures
-   are mapped to MCP errors.
+   are reported in the tool result with `isError: true`.
 8. **Record safe diagnostics.** Each invocation receives a request ID and tool
    logger with duration and error-type metadata. Tool failures use a fixed log
    message and retain only safe status and resource-type details. Logger
@@ -84,9 +87,8 @@ succeed.
 | Direct Node.js — Streamable HTTP | A persistent process listens on the configured port. A firewall, container publisher, or reverse proxy controls reachability. | A service deployment whose network boundary you manage explicitly. |
 | Docker Compose — Streamable HTTP | The container accepts connections on internal port `3000`; Docker publishes it on host loopback by default. | Local or operator-managed deployments shared by HTTP-capable clients. |
 
-All three expose the same tool catalog. The choice changes how a client reaches
-the server and where credentials live, not which Trello operations are
-available.
+All three apply the same tool-selection settings. The server's environment
+determines the catalog that clients can discover and call.
 
 ## Transport boundaries
 
@@ -105,10 +107,10 @@ its configuration are part of the secret-handling boundary.
 ### Direct Streamable HTTP
 
 With `TRANSPORT=http`, the Node process serves sessionful Streamable HTTP at
-`/mcp` on `PORT`, which defaults to `3000`. The process does not expose a
-separate bind-address setting: when running it directly, use host firewall,
-container publishing, or a reverse proxy to control which interfaces can reach
-the port.
+`/mcp` at `HOST:PORT`, defaulting to `127.0.0.1:3000`. A non-loopback bind
+requires `MCP_AUTH_TOKEN` by default. Before session handling, every method
+checks any supplied browser origin against loopback and `MCP_ALLOWED_ORIGINS`.
+Native clients can omit `Origin`.
 
 `/mcp` is the only MCP route. Requests to any other non-health path return
 `404` instead of reaching the MCP transport.
@@ -121,7 +123,8 @@ small status payloads.
 ### Docker Compose
 
 The published-image and local-build Compose files run the HTTP transport inside
-a container. Their host port defaults to `127.0.0.1:3000`, so the published port
+a container with `HOST=0.0.0.0` for forwarding, so they require
+`MCP_AUTH_TOKEN` by default. Their host port defaults to `127.0.0.1:3000`, so the published port
 is loopback-only unless `TRELLO_MCP_HOST_BIND_IP` is deliberately changed.
 Compose passes the required credentials and supported runtime settings into the
 container; local file uploads additionally require an upload directory to be
@@ -130,8 +133,7 @@ path.
 
 Changing the Compose bind address makes the service reachable more broadly. For
 remote access, place `/mcp` behind HTTPS and an appropriate reverse-proxy,
-network, or identity boundary. An optional shared bearer token alone is not a
-replacement for encrypted transport or deliberate exposure.
+network, or identity boundary. TLS protects the shared bearer token in transit.
 
 See [Set up your MCP client](client-setup.md) for client-specific configurations and
 the README's [environment reference](../README.md#environment) for all runtime
@@ -155,8 +157,9 @@ needs routing that keeps a session on the process that created it, or another
 design that preserves that process-local state. `trello-mcp` does not provide a
 shared session store.
 
-HTTP sessions have separate MCP server and transport instances, but they share
-the process's `TrelloClient`. Requests therefore pass through the same local
+HTTP sessions have separate MCP server and transport instances. Every session
+uses the tool selection fixed at process startup and shares the process's
+`TrelloClient`. Requests therefore pass through the same local
 pacing and 429-retry implementation, rather than receiving a client instance
 per session.
 
@@ -168,7 +171,7 @@ The two kinds of credentials protect different connections:
 | --- | --- | --- | --- |
 | `TRELLO_API_KEY` | Yes | `trello-mcp` -> Trello | Identifies the Trello Power-Up/application for outbound REST requests. |
 | `TRELLO_TOKEN` | Yes | `trello-mcp` -> Trello | Authorizes outbound requests as the Trello member who granted the token. Trello uses that member's visibility and permissions. |
-| `MCP_AUTH_TOKEN` | No | MCP client -> HTTP `/mcp` | Requires `Authorization: Bearer <token>` on HTTP MCP requests when set. It is not sent to Trello and has no effect on `stdio`. |
+| `MCP_AUTH_TOKEN` | Non-loopback HTTP by default | MCP client -> HTTP `/mcp` | Requires `Authorization: Bearer <token>` on HTTP MCP requests when set. It is not sent to Trello and has no effect on `stdio`. |
 
 For `stdio`, the client commonly forwards the two Trello values into its child
 process environment. For HTTP, the long-running server owns the Trello values;

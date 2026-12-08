@@ -1,18 +1,35 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
+import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ZodError } from "zod";
-import { loadConfig } from "./config.js";
+import { type Config, configurationIssues, loadConfig } from "./config.js";
 import { handleHealth, rejectNonMcpPath, writeJson } from "./health.js";
 import { authorizeHttpMcpRequest } from "./http-auth.js";
-import { createServer, createTrelloClient } from "./server.js";
-import { createLogger } from "./utils/logger.js";
+import { createServer, createTrelloClient, serverInfo } from "./server.js";
+import { createLogger, createStartupLogger } from "./utils/logger.js";
+
+function logReady(config: Config): void {
+  const tools = config.tools.map(({ name }) => name).sort();
+  const record = {
+    event: "server_ready",
+    server: serverInfo.name,
+    version: serverInfo.version,
+    transport: config.TRANSPORT,
+    tool_count: tools.length,
+    tools,
+  };
+  const logger = createStartupLogger(config.LOG_LEVEL);
+  if (tools.length === 0) logger.warn(record);
+  else logger.info(record);
+}
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -21,8 +38,10 @@ async function main(): Promise<void> {
   if (config.TRANSPORT === "stdio") {
     const app = createServer(config, logger);
     const transport = new StdioServerTransport();
+    process.stdin.pause();
     await app.mcp.connect(transport);
-    logger.info("trello MCP server started on stdio");
+    logReady(config);
+    process.stdin.resume();
     setupShutdown(async () => {
       await app.mcp.close();
     }, logger);
@@ -64,9 +83,8 @@ async function main(): Promise<void> {
     }
   });
 
-  httpServer.listen(config.PORT, () => {
-    logger.info({ port: config.PORT }, "trello MCP server started on HTTP");
-  });
+  await once(httpServer.listen(config.PORT, config.HOST), "listening");
+  logReady(config);
 
   setupShutdown(async () => {
     accepting = false;
@@ -214,15 +232,32 @@ function setupShutdown(
   process.once("SIGINT", shutdown);
 }
 
-main().catch((error: unknown) => {
-  const fallbackLogger = createLogger({ LOG_LEVEL: "error" });
-  if (error instanceof ZodError) {
-    fallbackLogger.error({ issues: error.issues }, "invalid configuration");
-  } else {
-    fallbackLogger.error(
-      { errorType: error instanceof Error ? error.name : "UnknownError" },
-      "fatal startup error",
-    );
-  }
-  process.exit(1);
-});
+if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error: unknown) => {
+    const fallbackLogger = createStartupLogger("error");
+    const issues =
+      error instanceof ZodError
+        ? configurationIssues(error, process.env)
+        : undefined;
+    if (issues?.length) {
+      fallbackLogger.error(
+        { event: "configuration_error", issues },
+        "invalid configuration",
+      );
+    } else {
+      fallbackLogger.error(
+        {
+          errorType: error instanceof Error ? error.name : "UnknownError",
+          code:
+            error instanceof Error &&
+            "code" in error &&
+            typeof error.code === "string"
+              ? error.code
+              : undefined,
+        },
+        "fatal startup error",
+      );
+    }
+    process.exit(1);
+  });
+}

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { LimitSchema, PagingInput, pagingQuery } from "../utils/pagination.js";
 import { defineTool } from "../utils/tool.js";
 import { ActionAuditInput, buildActionAuditQuery } from "./actions.js";
+import { trelloAnnotations } from "./annotations.js";
 import {
   DEFAULT_BOARD_FIELDS,
   DEFAULT_CARD_COLLECTION_FIELDS,
@@ -129,6 +130,7 @@ const BoardLabelsInput = BoardIdInput.extend({
 export const boardTools = [
   defineTool({
     name: "list_boards",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use first when the user has not provided a board, list, card id, or Trello URL; returns boards visible to the authenticated Trello member.",
     inputSchema: ListBoardsInput,
@@ -141,6 +143,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_create",
+    annotations: trelloAnnotations.additive,
     description:
       "Use when creating a new Trello board. Creates boards as private by default, can place them in a workspace with workspaceId, and only supports explicit private, workspace, or public visibility.",
     inputSchema: CreateBoardInput,
@@ -159,6 +162,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_get",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need board details, common board preferences, or label names for a known Trello board before listing or summarizing it.",
     inputSchema: BoardIdInput.merge(BoardFieldsInput),
@@ -175,6 +179,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_field_get",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need one specific board field, such as prefs, labelNames, subscribed, name, description, or URL.",
     inputSchema: BoardFieldInput,
@@ -190,6 +195,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_actions",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when auditing recent activity or comments across a board; use filter, limit, page, since, before, and fields to keep large histories bounded.",
     inputSchema: BoardActionsInput,
@@ -206,6 +212,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_lists",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need the lists on a known Trello board so you can find the right list id before listing or creating cards.",
     inputSchema: BoardListsInput,
@@ -222,6 +229,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_cards",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need cards across all lists on a known Trello board for personal planning, review, or summarization.",
     inputSchema: BoardCardsInput,
@@ -246,6 +254,7 @@ export const boardTools = [
 
   defineTool({
     name: "board_custom_fields",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when inspecting custom field definitions on a known Trello board, including dropdown/list options when Trello returns them.",
     inputSchema: BoardIdInput,
@@ -261,6 +270,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_labels",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when discovering labels available on a board before creating or updating cards with labels.",
     inputSchema: BoardLabelsInput,
@@ -277,6 +287,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_members",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need the members who can access a known Trello board before assigning cards or reviewing collaboration; requires token visibility of private boards.",
     inputSchema: BoardMembersInput,
@@ -293,6 +304,7 @@ export const boardTools = [
   }),
   defineTool({
     name: "board_memberships",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need board membership records, member roles, or permission context for a known Trello board; use the admins filter when checking board-admin-only operations.",
     inputSchema: BoardMembershipsInput,

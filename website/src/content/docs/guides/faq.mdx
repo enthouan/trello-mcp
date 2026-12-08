@@ -52,7 +52,7 @@ That also means a single credential pair can create a broad access boundary. Use
 
 You supply Trello credentials through the server environment or a local MCP client configuration. `trello-mcp` does not provide a hosted credential vault, database-backed credential store, or OAuth/token-lifecycle service. Your client configuration, `.env` file, container platform, secrets manager, shell environment, and backups determine where the values persist.
 
-For HTTP deployments, `MCP_AUTH_TOKEN` is a separate optional shared secret that protects `/mcp`; it is not sent to Trello. Read [Security and data flow](/guides/security/) before exposing the server beyond the local machine.
+HTTP clients use a separate shared secret, `MCP_AUTH_TOKEN`, to access `/mcp` when enabled. Compose and other non-loopback HTTP listeners require this secret by default. Read [Security and data flow](/guides/security/) before exposing the server beyond the local machine.
 
 ## Does it support OAuth?
 

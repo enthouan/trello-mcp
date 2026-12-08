@@ -46,7 +46,11 @@ Treat all of the following as sensitive:
 
 The server uses user-provided Trello API key and token credentials. Trello permissions and board visibility determine what the server can read or mutate through the Trello API. The server sends Trello API requests over HTTPS and does not manage OAuth redirects, token creation, token refresh, or token revocation.
 
-For Streamable HTTP deployments, `MCP_AUTH_TOKEN` adds a simple bearer-token check for `/mcp` requests when configured. It is not a replacement for TLS, reverse-proxy authentication, IP allowlists, careful host binding, firewall rules, or other deployment controls. Health and readiness endpoints are intended for container and proxy checks and do not require this bearer token.
+Direct Streamable HTTP binds to `HOST=127.0.0.1` by default. For a non-loopback listener, set `MCP_AUTH_TOKEN` to a separate random secret and configure clients to send it as a bearer token on every `/mcp` request. The server refuses to open a wider listener without a token unless you explicitly set `ALLOW_UNAUTHENTICATED_EXPOSURE=true`. Use this override only when another layer controls access. A configured token is enforced even with the override. Use TLS when the bearer token travels across a network.
+
+Both Compose files bind the process to `0.0.0.0` inside the container for port forwarding and publish to host loopback by default. **Before upgrading a tokenless Compose HTTP installation**, set `MCP_AUTH_TOKEN` on the server and configure the same bearer token in each HTTP client.
+
+Every method on `/mcp` checks a supplied browser `Origin` before session handling. HTTP and HTTPS loopback origins are allowed. Use `MCP_ALLOWED_ORIGINS` for additional exact origins such as `https://client.example.com`. A disallowed origin returns HTTP 403. Native MCP clients can omit the header, so origin checks alone cannot authenticate clients. Health and readiness probes use the unauthenticated `/healthz` and `/readyz` endpoints.
 
 For stdio deployments, the local MCP client launches the server process and provides environment variables. Protect the client configuration and shell environment like any other credential store.
 

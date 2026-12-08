@@ -46,7 +46,7 @@ export const VERIFY_PROMPT =
   "Which Trello account is connected? Use auth_whoami and do not change anything.";
 
 export const VERIFY_EXPECTED =
-  "Review the proposed call and approve only auth_whoami. It has no required inputs, is read-only, and returns the authenticated Trello member without changing Trello. That account metadata still passes through the MCP client and its configured model.";
+  "If your server lists auth_whoami, review the proposed call and approve only that tool. It has no required inputs, is read-only, and returns the authenticated Trello member without changing Trello. That account metadata still passes through the MCP client and its configured model.";
 
 export const VERIFY_EXAMPLE = `{
   "id": "member-id",
@@ -367,7 +367,7 @@ export const INSTALL_METHODS = [
     code: `git clone https://github.com/enthouan/trello-mcp.git
 cd trello-mcp
 cp .env.example .env
-# Set both Trello credentials and an available exact X.Y.Z image tag in .env
+# Set both Trello credentials, a separate random MCP_AUTH_TOKEN and an exact X.Y.Z image tag in .env
 \${EDITOR:-vi} .env
 grep -Eq '^TRELLO_API_KEY=.+$' .env && ! grep -Eq '^TRELLO_API_KEY=replace-me$' .env || { echo 'Set TRELLO_API_KEY to a non-placeholder value in .env before starting.' >&2; exit 1; }
 grep -Eq '^TRELLO_TOKEN=.+$' .env && ! grep -Eq '^TRELLO_TOKEN=replace-me$' .env || { echo 'Set TRELLO_TOKEN to a non-placeholder value in .env before starting.' >&2; exit 1; }
@@ -386,7 +386,7 @@ curl -fsS http://127.0.0.1:3000/readyz`,
     code: `git clone https://github.com/enthouan/trello-mcp.git
 cd trello-mcp
 cp .env.example .env
-# Set TRELLO_API_KEY and TRELLO_TOKEN in .env
+# Set TRELLO_API_KEY, TRELLO_TOKEN and a separate random MCP_AUTH_TOKEN in .env
 \${EDITOR:-vi} .env
 grep -Eq '^TRELLO_API_KEY=.+$' .env && ! grep -Eq '^TRELLO_API_KEY=replace-me$' .env || { echo 'Set TRELLO_API_KEY to a non-placeholder value in .env before starting.' >&2; exit 1; }
 grep -Eq '^TRELLO_TOKEN=.+$' .env && ! grep -Eq '^TRELLO_TOKEN=replace-me$' .env || { echo 'Set TRELLO_TOKEN to a non-placeholder value in .env before starting.' >&2; exit 1; }

@@ -10,11 +10,14 @@ corepack prepare pnpm@10.34.1 --activate
 corepack pnpm install --frozen-lockfile
 corepack pnpm typecheck
 corepack pnpm lint
-corepack pnpm test:coverage
 corepack pnpm build
+corepack pnpm test:coverage
 corepack pnpm exec playwright install --with-deps chromium webkit
 corepack pnpm website:check
 ```
+
+Build before running the tests. The transport suite launches `dist/index.js`
+and intercepts Trello requests in the child process.
 
 ## Documentation website
 
@@ -83,6 +86,8 @@ The setup script prepares pnpm and installs dependencies for a fresh container. 
 
 Each Trello domain module exports an array of `defineTool(...)` definitions. Keep schemas close to handlers, parse all Trello responses with shared schemas from `src/trello/types.ts`, and let `src/trello/client.ts` be the only place that calls `fetch`.
 
+Give every tool all four MCP behavior hints. Review what the operation can do across its accepted arguments, including what an identical repeat call can change. Reads explicitly use `destructiveHint: false` and `idempotentHint: true`. Every tool communicates with Trello and uses `openWorldHint: true`. Run `corepack pnpm docs:tools` after changing annotations.
+
 ## Pull requests
 
 Keep changes small, include deterministic tests for error paths, and do not include secrets in issues, pull requests, logs, fixtures, commits, screenshots, or generated docs.
@@ -127,6 +132,8 @@ and the [repository release skill](https://github.com/enthouan/trello-mcp/blob/m
 A release is complete only after the image and Registry jobs succeed, the exact
 live Registry entry matches the manifest, and the GitHub Release exists.
 
-Report Docker Hub separately. The mirror consumes the verified GHCR digest after
-the image job. Its environment review or failure leaves the primary release
-process independent. Follow the [Docker Hub mirror runbook](https://github.com/enthouan/trello-mcp/blob/main/docs/docker-hub-mirror.md) for mirror-only recovery.
+Report Docker Hub separately. After a stable release tag passes the GHCR image
+checks, the `publish` job pushes that digest to Docker Hub under the exact
+version. The `Release` workflow publishes `latest` on both registries from
+`main`. Manual runs of `dockerhub.yml` on `main` preview exact version tags. For a failed tag run or an emergency historical backfill,
+follow the [Docker Hub publishing runbook](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md).

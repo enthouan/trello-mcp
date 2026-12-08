@@ -116,7 +116,7 @@ you need a narrower boundary.
 | --- | --- | --- | --- |
 | `TRELLO_API_KEY` | Trello App Admin Portal | Identifies the app making Trello REST API requests. Trello documents the key as publicly accessible and says it does not grant account access by itself. | Keep it in local configuration with the token, and do not include it in public troubleshooting material. |
 | `TRELLO_TOKEN` | Trello authorization screen | Authorizes requests as the consenting Trello member, within the granted scope and that member's visibility. | Secret. Treat it like a password. Never commit, log, screenshot, or share it. |
-| `MCP_AUTH_TOKEN` | You, optionally | Protects this project's Streamable HTTP `/mcp` endpoint. It is not sent to Trello and is unrelated to Trello authorization. | Use a separate strong secret and HTTPS whenever HTTP is exposed beyond loopback. |
+| `MCP_AUTH_TOKEN` | You (required for non-loopback HTTP binds by default) | Protects this project's Streamable HTTP `/mcp` endpoint. It is not sent to Trello and is unrelated to Trello authorization. | Use a separate strong secret and HTTPS whenever HTTP is exposed beyond loopback. |
 
 ## Revoke or replace a token
 

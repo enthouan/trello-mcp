@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_SETUPS,
@@ -5,6 +6,7 @@ import {
   INSTALL_METHODS,
   VERIFY_EXAMPLE,
 } from "../../../docs/setup-recipes.js";
+import { describeToolBehavior } from "../../../docs/tool-behavior.js";
 import { allTools } from "../../../src/trello/tools.js";
 import {
   CATEGORY_COUNT,
@@ -31,7 +33,8 @@ import {
 describe("runtime-backed tool catalog", () => {
   it("covers every registered tool exactly once with described inputs", () => {
     const catalogTools = CATEGORY_ENTRIES.flatMap(({ tools }) => tools);
-    const runtimeNames = allTools.map(({ name }) => name).sort();
+    const runtimeTools = new Map(allTools.map((tool) => [tool.name, tool]));
+    const runtimeNames = [...runtimeTools.keys()].sort();
     const catalogNames = catalogTools.map(({ name }) => name).sort();
 
     expect(TOOL_COUNT).toBe(77);
@@ -48,7 +51,13 @@ describe("runtime-backed tool catalog", () => {
         expect(tool.description).not.toBe("");
         expect(tool.result).not.toBe("");
         expect(tool.scope).not.toBe("");
-        expect(["read", "write", "delete"]).toContain(tool.behavior);
+        const runtime = required(runtimeTools.get(tool.name), tool.name);
+        expect(tool.behavior).toEqual(
+          describeToolBehavior(runtime.annotations),
+        );
+        if (!runtime.annotations.readOnlyHint) {
+          expect(tool.scope).toBe("Trello mutation");
+        }
         for (const input of tool.inputs) {
           expect(input.name).not.toBe("");
           expect(input.description).not.toBe("");
@@ -60,6 +69,11 @@ describe("runtime-backed tool catalog", () => {
 
   it("renders every category, card, behavior, and input into static HTML", async () => {
     const page = await readRoute("/reference/tools/");
+    const readme = await readFile(
+      new URL("../../../README.md", import.meta.url),
+      "utf8",
+    );
+    const rows = readme.split("\n");
     const catalog = elements(
       page.document,
       (element) => attribute(element, "data-tool-catalog") !== undefined,
@@ -104,7 +118,23 @@ describe("runtime-backed tool catalog", () => {
           `${tool.name} tool card`,
         );
         expect(attribute(card, "data-category")).toBe(category.category);
-        expect(attribute(card, "data-behavior")).toBe(tool.behavior);
+        expect(attribute(card, "data-behavior")).toBe(tool.behavior.kind);
+        const behavior = required(
+          elements(
+            card,
+            (element) => attribute(element, "aria-label") === "Tool behavior",
+          )[0],
+          `behavior label for ${tool.name}`,
+        );
+        const { label, repeat } = tool.behavior;
+        expect(normalizedVisibleText(behavior)).toBe(
+          repeat ? `${label} ${repeat}` : label,
+        );
+        const row = rows.find((line) =>
+          line.startsWith(`| \`${tool.name}\` |`),
+        );
+        const cell = repeat ? `${label} · ${repeat}` : label;
+        expect(row?.endsWith(` | ${cell} |`), tool.name).toBe(true);
         expect(normalizedText(card)).toContain(tool.description);
         expect(normalizedText(card)).toContain(tool.result);
         for (const input of tool.inputs) {
@@ -137,6 +167,11 @@ describe("runtime-backed tool catalog", () => {
     expect(normalizedText(checklistUpdate)).toContain(
       "Provide at least one of name or pos.",
     );
+    const legend = normalizedVisibleText(page.document);
+    expect(legend).toContain(
+      "Every tool interacts with Trello, including server-local uploads.",
+    );
+    expect(legend).toContain("approval and retry policy for every tool.");
   });
 
   it("keeps the homepage preview derived from canonical categories", async () => {

@@ -7,7 +7,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 import InstallMethod from "../../../components/InstallMethod.astro";
 import VerifySetup from "../../../components/VerifySetup.astro";
 
-Use the operator Compose file to run the published container image. The application listens on port `3000` inside the container so Docker can forward it, while the host publishes only to `127.0.0.1` by default.
+Use the operator Compose file to run the published container image. The application listens on `0.0.0.0:3000` inside the container so Docker can forward the port. By default Docker publishes only to `127.0.0.1` on the host.
 
 <InstallMethod method="docker" />
 
@@ -17,7 +17,7 @@ Use the operator Compose file to run the published container image. The applicat
 
 1. **Create `.env`.** Copy `.env.example`; Compose reads it for variable interpolation and passes only supported runtime values to the container.
 
-2. **Set both Trello credentials.** [Create an API key and token](/getting-started/trello-api-key/), then store `TRELLO_API_KEY` and `TRELLO_TOKEN` in `.env`.
+2. **Set both Trello credentials.** [Create an API key and token](/getting-started/trello-api-key/), then store `TRELLO_API_KEY` and `TRELLO_TOKEN` in `.env`. Set a separate random `MCP_AUTH_TOKEN` in the same file and configure the same bearer token in your HTTP client.
 
 3. **Choose an image tag.** Set `TRELLO_MCP_IMAGE_TAG` to an exact published `X.Y.Z` release for a reproducible deployment. Use `latest` only when you intentionally want the newest image built from `main`.
 
@@ -33,7 +33,7 @@ Use an exact published image tag here too:
 git clone https://github.com/enthouan/trello-mcp.git
 Set-Location trello-mcp
 Copy-Item .env.example .env
-# Set both Trello credentials and TRELLO_MCP_IMAGE_TAG=X.Y.Z in .env
+# Set both Trello credentials, a random MCP_AUTH_TOKEN and TRELLO_MCP_IMAGE_TAG=X.Y.Z in .env
 notepad .env
 if (-not (Select-String -Path .env -Pattern '^TRELLO_API_KEY=(?!replace-me$).+$' -Quiet)) {
   throw 'Set TRELLO_API_KEY to a non-placeholder value in .env before starting.'
@@ -51,12 +51,12 @@ Invoke-RestMethod http://127.0.0.1:3000/readyz
 ```
 
 <Aside type="caution" title="The host bind and container listener are different">
-  Compose publishes `127.0.0.1:3000:3000` on the host by default. That loopback publication is the local safety boundary even though the process accepts connections on the container's internal interface. `TRELLO_MCP_HOST_BIND_IP` changes the Docker host publication; it does not configure the Node.js listener.
+  Before upgrading a tokenless Compose HTTP installation, set `MCP_AUTH_TOKEN` on the server and configure the same bearer token in your client. Use the updated Compose manifest, which binds to `HOST=0.0.0.0` inside the container. That bind requires a token by default even when `TRELLO_MCP_HOST_BIND_IP=127.0.0.1` on the Docker host.
 </Aside>
 
 ## Install and distribution
 
-The published OCI image is `ghcr.io/enthouan/trello-mcp`.
+Compose uses `ghcr.io/enthouan/trello-mcp`. The table lists GHCR tags.
 
 | Tag | Update behavior |
 | --- | --- |
@@ -64,6 +64,12 @@ The published OCI image is `ghcr.io/enthouan/trello-mcp`.
 | `X.Y` | Moves to the newest patch release in that minor line. |
 | `latest` | Follows the current `main` branch build and can change whenever `main` publishes. |
 | `sha-<commit>` | Pins the image produced for one exact commit. |
+
+Docker Hub and GHCR both publish `latest` from `main`. After publication,
+`docker.io/enthouan/trello-mcp:latest` and `ghcr.io/enthouan/trello-mcp:latest`
+resolve to the same multi-platform image digest. Pin an exact `X.Y.Z` tag on
+either registry to stay on a stable release. [Docker Hub tags](https://hub.docker.com/r/enthouan/trello-mcp/tags)
+See the [Docker Hub publishing runbook](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md) for verification.
 
 ## Change host exposure deliberately
 

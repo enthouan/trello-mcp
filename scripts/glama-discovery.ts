@@ -11,9 +11,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   InitializeResultSchema,
   type JSONRPCMessage,
-  ToolSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { z } from "zod";
 import { allTools } from "../src/trello/tools.js";
 import {
   assertMatchingInitialization,
@@ -22,6 +20,7 @@ import {
   decodeDiscoveryStderr,
   discoveryWriter,
   dockerClientEnvironment,
+  expectedToolDefinitions,
   inspectDiscovery,
   safeHealthEvidence,
   safeImageIdentity,
@@ -175,18 +174,7 @@ try {
   assertMatchingInitialization(initialization, expectedVersion);
   const discovery = await inspectDiscovery(
     client,
-    allTools.map(({ name, description, inputSchema }) =>
-      ToolSchema.parse({
-        name,
-        description,
-        // The SDK publishes this default for ordinary, non-task handlers.
-        execution: { taskSupport: "forbidden" },
-        inputSchema: z.toJSONSchema(inputSchema, {
-          io: "input",
-          target: "draft-7",
-        }),
-      }),
-    ),
+    expectedToolDefinitions(allTools),
     expectedVersion,
   );
   let health: unknown;

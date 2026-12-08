@@ -368,10 +368,9 @@ describe("distribution and generated-source safety", () => {
       "`trello-mcp` v1.0 is the current stable release line.",
     );
     expect(security).not.toContain("pre-1.0");
-    expect(configuration.match(/TRELLO_MCP_IMAGE_TAG=1\.0\.0/g)).toHaveLength(
-      2,
-    );
-    expect(configuration).not.toContain("TRELLO_MCP_IMAGE_TAG=0.9.0");
+    expect(
+      configuration.match(/^TRELLO_MCP_IMAGE_TAG=X\.Y\.Z$/gm),
+    ).toHaveLength(2);
     expect(changelog).toContain("## v1.0.0");
     expect(changelog).toContain("## v0.9.0");
   });

@@ -39,12 +39,12 @@ Start with the smallest deployment shape that fits where your MCP client runs. L
 
 3. **Configure the MCP client.** For stdio, use an absolute path to the built `dist/index.js`. For Streamable HTTP, point the client at the running `/mcp` endpoint and add its separate bearer token when `MCP_AUTH_TOKEN` is configured.
 
-4. **Restart and verify.** Restart the client, confirm that it discovers the trello-mcp tools, then review and approve only the supplied read-only `auth_whoami` call. Health endpoints alone verify the process, not the complete MCP and Trello path.
+4. **Restart and verify.** Restart the client and confirm that it discovers the expected tools. With the default catalog, use the supplied read-only `auth_whoami` call to check the MCP connection and Trello identity.
 
 </Steps>
 
 <Aside type="caution" title="Protect Streamable HTTP">
-  Keep Docker Compose published to `127.0.0.1` for same-machine use. If you deliberately make it reachable from a network, add `MCP_AUTH_TOKEN`, HTTPS, and suitable network access controls.
+  Keep Docker Compose published to `127.0.0.1` for same-machine use. Compose requires `MCP_AUTH_TOKEN` by default even for local clients. If you make it reachable from a network, use HTTPS and suitable network access controls.
 </Aside>
 
 <span id="install-and-distribution" class="legacy-anchor" aria-hidden="true"></span>
@@ -54,7 +54,7 @@ Start with the smallest deployment shape that fits where your MCP client runs. L
 
 ## Choose a transport, then an installation
 
-First choose the trust boundary between the MCP client and trello-mcp. Both transports expose the same tool catalog.
+First choose the trust boundary between the MCP client and trello-mcp. Both transports support the same [tool selection settings](/reference/configuration/#tool-selection).
 
 | Transport | Choose it when | Server shape |
 | --- | --- | --- |

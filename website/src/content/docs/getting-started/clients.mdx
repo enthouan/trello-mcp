@@ -25,7 +25,8 @@ Use `stdio` for the shortest local path. Use Streamable HTTP when you already ru
 the server as a service. A cloud client cannot reach `127.0.0.1` on your laptop;
 give it a deliberately reachable HTTPS endpoint instead.
 
-For a local-only HTTP deployment, keep Docker bound to `127.0.0.1`. For a remote
+For local-only HTTP, keep direct Node bound to `127.0.0.1` or publish Docker
+only to host loopback. For a remote
 deployment, use HTTPS plus reverse-proxy authentication, IP restrictions, or an
 equivalent access-control layer. `MCP_AUTH_TOKEN` is a shared-secret check, not a
 replacement for transport security.
@@ -61,8 +62,11 @@ default local endpoint is:
 http://127.0.0.1:3000/mcp
 ```
 
-If the server's ignored `.env` sets `MCP_AUTH_TOKEN`, export the same value under
-a client-side name before launching the client:
+Both Compose files require `MCP_AUTH_TOKEN` by default because Docker forwards
+to a non-loopback container listener. Before upgrading a tokenless Compose HTTP
+server, set this server secret and configure the same bearer token in each client.
+For the clients below that read a token from the environment, supply the value
+under the client-side name before launch:
 
 ```bash
 export TRELLO_MCP_BEARER_TOKEN=replace-with-the-server-shared-secret
@@ -384,7 +388,8 @@ tool. For HTTP, replace the bearer placeholder with the server's
   </TabItem>
 </Tabs>
 
-Both commands print `77` for the tool surface documented by this revision. The
+Both commands print the number of tools exposed by the selected instance.
+With the default configuration, this is the size of the full built-in catalog.
 Inspector opens `--config` files read-only. Its `--cli` mode flag must be the
 first Inspector argument; `--config`, `--server`, and protocol method flags come
 after it as shown.
@@ -401,16 +406,66 @@ Any other MCP client can use the same transport contract:
 
 Only claim HTTP bearer compatibility when the client can configure that header.
 
+### Verify a selected catalog
+
+Set `TRELLO_ENABLED_TOOLS=board_lists,list_cards,card_get` on a Streamable
+HTTP server and leave `TRELLO_DISABLED_TOOLS` unset. Restart the process
+(or recreate the Compose service). For stdio, these settings go in the server
+child's environment and take effect the next time the client launches it.
+
+From the repository root with dependencies installed, export
+`TRELLO_MCP_BOARD_ID` for a board you can read. Set `TRELLO_MCP_URL` if using
+a different endpoint and supply `TRELLO_MCP_BEARER_TOKEN` for authenticated
+HTTP. The following SDK client initializes a session, checks the exact tool
+names, reads the board's lists, and verifies that an excluded read-only call
+rejects with the `Tool not found` protocol error. It prints only the tool names.
+
+```bash
+node --input-type=module - "$TRELLO_MCP_BOARD_ID" "${TRELLO_MCP_URL:-http://127.0.0.1:3000/mcp}" <<'JS'
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+
+const [, , boardId, endpoint] = process.argv;
+assert.ok(boardId, "Set TRELLO_MCP_BOARD_ID to a board you can read");
+const token = process.env.TRELLO_MCP_BEARER_TOKEN;
+const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
+  requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+});
+const client = new Client({ name: "catalog-check", version: "1.0.0" });
+try {
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  const names = tools.map((tool) => tool.name);
+  assert.deepEqual(names, ["board_lists", "card_get", "list_cards"]);
+  const selected = await client.callTool({ name: "board_lists", arguments: { boardId } });
+  assert.ok(!selected.isError, "board_lists failed");
+  await assert.rejects(
+    client.callTool({ name: "auth_whoami", arguments: {} }),
+    (error) => error instanceof McpError && error.code === ErrorCode.InvalidParams
+      && error.message === "MCP error -32602: Tool not found",
+  );
+  console.log(names.join(", "));
+} finally {
+  try {
+    if (transport.sessionId) await transport.terminateSession();
+  } finally {
+    await client.close();
+  }
+}
+JS
+```
+
 ## Verify the connection safely
 
 <Steps>
 
 1. Confirm the client reports the `trello` server as connected.
-2. Confirm it discovers the current 77-tool surface. Some clients group tools
+2. Confirm it discovers the names configured on this instance. Some clients group tools
    rather than displaying all names at once.
-3. With real credentials and an intentional read-only check, call
-   `auth_whoami` or `auth_token_info` and inspect only the expected account
-   metadata.
+3. To verify Trello access, choose a selected read-only tool. With the default
+   catalog, `auth_whoami` and `auth_token_info` can confirm the expected account.
 4. Do not create or mutate Trello content just to prove setup. Use the
    repository's explicitly gated live validation harness only with a disposable
    board and the opt-in variables documented in the README.
@@ -428,12 +483,12 @@ curl http://127.0.0.1:3000/readyz
 
 - **The process cannot start:** use absolute paths to `node` and
   `dist/index.js`, then rebuild with `corepack pnpm build`.
-- **The client connects but shows no tools:** confirm `TRANSPORT=stdio` for a
-  child process or use the exact `/mcp` path for HTTP, then restart or reload the
-  client.
+- **The client connects but shows no tools:** check the server's tool selectors.
+  Disabling every selected name intentionally returns an empty list. If you
+  expected tools, confirm the transport and endpoint, then reload the client.
 - **HTTP returns `401 unauthorized`:** set the client bearer variable to the
-  exact value of the server's `MCP_AUTH_TOKEN`, or remove both settings for an
-  intentionally unauthenticated loopback-only deployment.
+  exact value of the server's `MCP_AUTH_TOKEN`, or remove both settings for a
+  direct Node deployment intentionally bound to loopback without a token.
 - **The server starts on an HTTP port during a stdio setup:** the client did not
   pass `TRANSPORT=stdio` to the child process.
 - **A desktop client cannot find `node`:** GUI apps often have a smaller `PATH`

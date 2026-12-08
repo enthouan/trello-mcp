@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import type { z } from "zod";
 import type { TrelloClient } from "../trello/client.js";
 import { toAppError, toMcpError } from "./errors.js";
@@ -14,9 +15,19 @@ export type ToolResult = {
   content: Array<{ type: "text"; text: string }>;
 };
 
+export type ExplicitToolAnnotations = Readonly<
+  ToolAnnotations & {
+    readOnlyHint: boolean;
+    destructiveHint: boolean;
+    idempotentHint: boolean;
+    openWorldHint: boolean;
+  }
+>;
+
 export type ToolDefinition<TSchema extends z.ZodType = z.ZodType> = {
   name: string;
   description: string;
+  annotations: ExplicitToolAnnotations;
   inputSchema: TSchema;
   handler: (input: z.infer<TSchema>, context: ToolContext) => Promise<unknown>;
 };
@@ -48,6 +59,7 @@ export function registerTool(
     tool.name,
     {
       description: tool.description,
+      annotations: tool.annotations,
       inputSchema: zodObjectShape(tool.inputSchema),
     },
     async (rawInput: unknown) => {

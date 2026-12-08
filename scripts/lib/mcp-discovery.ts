@@ -12,8 +12,10 @@ import {
   ListResourcesResultSchema,
   McpError,
   type Tool,
+  ToolSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import type { ToolDefinition } from "../../src/utils/tool.js";
 
 const ImageIdentitySchema = z.object({
   Id: z.string().regex(/^sha256:[0-9a-f]{64}$/),
@@ -104,6 +106,24 @@ export function assertMatchingInitialization(
     })
   )
     throw new Error("Discovery initialization differs from matching source.");
+}
+
+export function expectedToolDefinitions(
+  definitions: readonly ToolDefinition[],
+): Tool[] {
+  return definitions.map(({ name, description, inputSchema, annotations }) =>
+    ToolSchema.parse({
+      name,
+      description,
+      inputSchema: z.toJSONSchema(inputSchema, {
+        io: "input",
+        target: "draft-7",
+      }),
+      annotations,
+      // The SDK publishes this default for ordinary, non-task handlers.
+      execution: { taskSupport: "forbidden" },
+    }),
+  );
 }
 
 /** Discovery only: never invokes a tool handler. Preserve the wire schemas. */

@@ -6,9 +6,11 @@ description: "Search 77 Trello MCP tools by category, behavior, name, purpose, a
 import ToolCatalog from "../../../components/ToolCatalog.astro";
 import { CATEGORY_COUNT, TOOL_COUNT } from "../../../data/tool-catalog.js";
 
-The server exposes **{TOOL_COUNT} tools across {CATEGORY_COUNT} focused areas**. Names, descriptions, and input definitions come directly from the same `allTools` entries and Zod schemas used by the server. Category, behavior, scope, and result labels are curated for this reference and checked to cover every registered tool exactly once.
+The built-in catalog contains **{TOOL_COUNT} tools across {CATEGORY_COUNT} focused areas**. Names, descriptions, inputs, and behavior come from the same definitions the server registers. An instance with [tool selection](/reference/configuration/#tool-selection) configured advertises only the names it accepts.
 
-“Read only” means the tool does not intentionally change Trello. “Writes data” covers creates, updates, assignments, moves, and reversible state changes. “Permanent delete” identifies calls that remove a Trello resource rather than archive or detach it. Tool handlers return JSON-serializable data to the MCP client.
+**Read-only** tools read Trello state. **Additive** tools add resources or associations. **May overwrite or remove** covers updates, moves, clears, and deletions. Tool descriptions flag permanent deletion.
+
+Every tool interacts with Trello, including server-local uploads. For mutations, **No added effect on repeat** means an identical repeat is expected to leave Trello as the first call left it. **May change on repeat** also covers operations with uncertain repeat behavior. Follow your client's approval and retry policy for every tool.
 
 Search by tool name, purpose, result, or input, or narrow the catalog by category and behavior. Every tool has a direct link. Example prompts use placeholder names and contain no credentials or account data.
 

@@ -66,9 +66,90 @@ initializes MCP, or lists tools. After connecting through an MCP client, run the
 read-only `auth_whoami` tool to confirm the expected Trello member, then
 `auth_token_info` to inspect the token owner, expiration, and permissions.
 
+On a reduced catalog, choose a read-only tool available to that instance.
+When all selected tools are disabled, initialization and `tools/list` still
+succeed. The empty array confirms the selection. Checking Trello access
+requires an instance with an appropriate read tool enabled.
 See [Troubleshooting](troubleshooting.md) when one of those boundaries fails.
 
+### Read the startup catalog
+
+When stdio connects or the HTTP listener binds successfully, the process writes
+one newline-delimited JSON `server_ready` record to stderr before serving MCP
+requests. This record came from an HTTP process with three tools enabled.
+
+```json
+{"level":"info","timestamp":"2026-12-06T11:11:43.372Z","event":"server_ready","server":"trello-mcp","version":"1.0.5","transport":"http","tool_count":3,"tools":["board_lists","card_get","list_cards"]}
+```
+
+`timestamp` is UTC. The `tools` array lists every effective public name in
+alphabetical order. To compare it with a client, collect every `tools/list`
+page by following `nextCursor`, sort the discovered names, and compare the
+array and its length with `tools` and `tool_count`. Opening another HTTP
+session, listing tools again, or making a call does not repeat the event.
+
+A nonempty catalog logs at `info`, including when filtered. An empty catalog
+logs at `warn` with `"tool_count":0` and `"tools":[]`. Both are visible at the
+default `LOG_LEVEL=info`. A higher threshold suppresses records below that
+level, and `silent` suppresses readiness entirely. Readiness confirms local
+transport setup. Verifying Trello credentials requires a separate upstream call.
+
+Ordinary HTTP request and shutdown logs use stdout. All stdio logs use stderr.
+
+### Read startup configuration errors
+
+For both stdio and Streamable HTTP, a configuration failure writes one
+newline-delimited JSON record to stderr and exits nonzero before readiness. This
+record is visible even at `LOG_LEVEL=silent`. It includes a UTC RFC 3339
+`timestamp`, `level: "error"`, `event: "configuration_error"`, and a nonempty
+`issues` array with one item per reported issue.
+
+| Issue field | Meaning |
+| --- | --- |
+| `setting` | Public environment-variable name. |
+| `reason` | Stable code from the table below. |
+| `position` | One-based integer for a specific comma-separated entry. Positions count the original entries, including blanks. Whole-setting failures omit this field. |
+| `message` | Optional human-readable guidance. Use `reason` in queries and automation. |
+
+| Reason | Meaning |
+| --- | --- |
+| `blank` | A tool selector entry is empty or whitespace-only. An explicitly empty selector reports position 1. |
+| `unknown` | A tool selector entry is unrecognized. |
+| `missing` | A required setting is absent. |
+| `invalid` | A setting has another invalid value, or the combination of settings is invalid. This includes a required credential provided as an empty string. |
+
+An unknown second entry in `TRELLO_ENABLED_TOOLS` produces a record like this.
+
+```json
+{"level":"error","timestamp":"2026-12-06T12:00:00.000Z","event":"configuration_error","issues":[{"setting":"TRELLO_ENABLED_TOOLS","position":2,"reason":"unknown"}],"msg":"invalid configuration"}
+```
+
+Configuration records omit submitted values, including credentials, unknown
+selector text, and URLs supplied as input. A valid selection that disables
+every tool still starts normally and can report `server_ready` with
+`"tools":[]`.
+
+## Change which tools clients can use
+
+Set `TRELLO_ENABLED_TOOLS` or `TRELLO_DISABLED_TOOLS` in the server's
+environment. For example, `TRELLO_DISABLED_TOOLS=card_delete` removes
+permanent card deletion from discovery and direct calls. Check the names
+against the built-in catalog before restarting the server.
+
+For Compose, update the private `.env` or shell environment and run
+`docker compose up -d --wait --wait-timeout 120` to recreate the service.
+For stdio, relaunch the server through the client. Reconnect HTTP clients to
+start fresh sessions, then run `tools/list` to verify the names. Keep separate
+server processes or containers when workflows require different selections.
+
 ## Upgrade the published image
+
+**Before upgrading an existing tokenless Compose HTTP installation**, set a
+separate random `MCP_AUTH_TOKEN` on the server and configure the same bearer
+token on each MCP client. Both Compose manifests bind inside the container to
+`0.0.0.0`; this requires authentication by default even when Docker publishes
+only to `127.0.0.1` on the host. Update the deployment to use the new Compose
+manifest when changing the image.
 
 1. Set `TRELLO_MCP_IMAGE_TAG` in the deployment's ignored `.env` or secret
    source to the target exact `X.Y.Z` release.
@@ -136,7 +217,7 @@ Trello where possible.
 
 ## Rotate credentials
 
-The Trello credentials and optional HTTP bearer token protect different
+The Trello credentials and HTTP bearer token protect different
 boundaries. Rotate them independently and restart the server after changing its
 environment.
 

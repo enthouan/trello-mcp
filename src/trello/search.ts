@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineTool } from "../utils/tool.js";
+import { trelloAnnotations } from "./annotations.js";
 import { fieldsSchema, includeRequiredFields } from "./fields.js";
 import {
   TrelloIdSchema,
@@ -177,6 +178,7 @@ function joinedIds(ids: "mine" | string[] | undefined): string | undefined {
 export const searchTools = [
   defineTool({
     name: "search",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Search Trello and return grouped cards, boards, members, and workspaces visible to the token. Defaults to cards and boards; scope and limit results, and use cardsPage for card pagination. Use search_members for a focused member lookup.",
     inputSchema: SearchInput,
@@ -245,6 +247,7 @@ export const searchTools = [
   }),
   defineTool({
     name: "search_members",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when looking up Trello members by name or username, optionally scoped to a board or workspace; scoped searches require token access to that board or workspace.",
     inputSchema: SearchMembersInput,

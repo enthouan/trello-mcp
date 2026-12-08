@@ -27,7 +27,7 @@ The complete project documentation is available at [trello-mcp.com](https://trel
 - [Operate a running deployment](https://trello-mcp.com/guides/operations/)
 - [Troubleshoot an installation](https://trello-mcp.com/guides/troubleshooting/)
 - [Official MCP Registry installation, releases, and recovery](docs/mcp-registry.md)
-- [Docker Hub stable release mirror, setup, and recovery](docs/docker-hub-mirror.md)
+- [Docker Hub publishing, setup, and recovery](docs/dockerhub.md)
 - [Glama listing](https://glama.ai/mcp/servers/enthouan/trello-mcp) ([validation status](docs/glama-readiness.md#acceptance-checklist))
 
 ## Features
@@ -78,9 +78,10 @@ The complete project documentation is available at [trello-mcp.com](https://trel
 - Build locally with a separate Compose file.
 - Use Streamable HTTP for container deployments.
 - Use stdio for local MCP clients that launch the server as a child process.
+- Choose which built-in tools clients can discover and call on each server.
 - Keep stdio logs on stderr so local MCP clients receive protocol-only stdout.
 - Expose HTTP health and readiness endpoints.
-- Optionally require a bearer token for HTTP MCP endpoint requests.
+- Bind direct HTTP to loopback by default and check browser origins on every MCP request.
 - Validate config, tool input, and Trello API responses with Zod.
 - Redact Trello credentials from logs.
 - Run typecheck, lint, build, tests, and coverage in GitHub Actions.
@@ -112,7 +113,7 @@ cd trello-mcp
 cp .env.example .env
 ```
 
-Edit `.env` and replace the placeholder values:
+Edit `.env` and set the Trello credentials and a separate random `MCP_AUTH_TOKEN` (generate one with `openssl rand -hex 32`). Configure the same bearer token in your HTTP client.
 
 ```bash
 TRELLO_API_KEY=your-api-key
@@ -124,7 +125,7 @@ TRELLO_RATE_LIMIT_REFILL_INTERVAL_MS=10000
 TRELLO_RETRY_MAX_ATTEMPTS=3
 TRELLO_RETRY_BASE_DELAY_MS=100
 TRELLO_RETRY_MAX_DELAY_MS=2000
-# MCP_AUTH_TOKEN=optional-shared-secret
+MCP_AUTH_TOKEN=your-generated-secret
 TRELLO_MCP_HOST_BIND_IP=127.0.0.1
 TRELLO_MCP_HOST_PORT=3000
 TRELLO_MCP_IMAGE_TAG=latest
@@ -145,10 +146,9 @@ ghcr.io/enthouan/trello-mcp:latest
 
 Docker Compose values such as image tag, host bind IP, host port, and network name can be overridden with environment variables or the `.env` file. The compose files document their defaults at the top; for example, `TRELLO_MCP_IMAGE_TAG` defaults to the `latest` tag in `docker-compose.yml` (`latest` follows the `main` branch, and release tags such as `X.Y` and `X.Y.Z` are available for versioned deployments), `TRELLO_MCP_HOST_BIND_IP` defaults to `127.0.0.1` for local-only access, `TRELLO_MCP_HOST_PORT` defaults to `3000` and maps that host port to the container's fixed internal `3000` listener, while `TRELLO_MCP_NETWORK` defaults to `trello-mcp_network`. Set `TRELLO_MCP_HOST_BIND_IP=0.0.0.0` only when you intentionally want Docker to publish the service on all host interfaces, such as for LAN access.
 
-Set `MCP_AUTH_TOKEN` to require `Authorization: Bearer <token>` on HTTP MCP requests to `/mcp`. Leave it unset for the default unauthenticated local behavior. Health and readiness endpoints remain unauthenticated for container and reverse-proxy checks.
+**Upgrading a tokenless Compose HTTP installation?** Before upgrading, set `MCP_AUTH_TOKEN` on the server and configure every HTTP client to send `Authorization: Bearer <token>` with that same secret. Use the updated Compose file, or add `HOST=0.0.0.0` to your custom service environment so Docker can forward the port. The server requires a token for that bind even when Docker publishes only to host loopback. For an intentionally tokenless deployment protected by another layer, see the [configuration reference](docs/configuration.md#http-authentication-and-exposure).
 
-Container health follows `TRANSPORT`: HTTP checks `/healthz` on `PORT` (default
-`3000`), while stdio uses process liveness and lets the attached MCP client check
+Container health follows `TRANSPORT`: HTTP checks `/healthz` on the configured bind address and `PORT` (default `3000`), while stdio uses process liveness and lets the attached MCP client check
 protocol responsiveness. Compose inherits this image health check.
 
 Keep the Trello rate-limit and retry values at their defaults unless logs show `trello rate limit wait` or `trello request rate limited; retrying` during large workflows. Lower the capacity for shared tokens or constrained deployments; raise it carefully only after narrowing the workflow's board, card, field, and pagination scope.
@@ -157,7 +157,7 @@ For repeatable deployments, select a release and pin its verified index digest.
 See [image trust and read-only verification](docs/mcp-registry.md#image-trust-and-verification)
 for SBOM/provenance inspection, the GHCR signing policy, and the separate
 Docker-built catalog path. Metadata integrity checks do not authenticate a
-publisher. Published Docker image tags use these conventions:
+publisher. The table lists GHCR tags.
 
 | Tag | Use case |
 | --- | --- |
@@ -166,12 +166,16 @@ publisher. Published Docker image tags use these conventions:
 | `X.Y.Z` | Identifies an exact release, preserved by project policy. Pin its verified digest for immutable bytes. |
 | `sha-<commit>` | Identifies a commit build; a stable release can repair this alias to its verified release digest. |
 
-You can also run the published image directly without Compose:
+Docker Hub and GHCR both publish `latest` from `main`. After publication,
+`docker.io/enthouan/trello-mcp:latest` and `ghcr.io/enthouan/trello-mcp:latest`
+resolve to the same multi-platform image digest. Pin an exact `X.Y.Z` tag on
+either registry to stay on a stable release. [Docker Hub tags](https://hub.docker.com/r/enthouan/trello-mcp/tags)
+
+You can also run the published image directly with the same private `.env` file. Set the container bind explicitly for port forwarding.
 
 ```bash
 docker run --rm -p 127.0.0.1:3000:3000 \
-  -e TRELLO_API_KEY=your-api-key \
-  -e TRELLO_TOKEN=your-token \
+  --env-file .env -e HOST=0.0.0.0 \
   ghcr.io/enthouan/trello-mcp:latest
 ```
 
@@ -187,7 +191,7 @@ cd trello-mcp
 cp .env.example .env
 ```
 
-Edit `.env` with your Trello credentials, then build and run locally:
+Set the Trello credentials and `MCP_AUTH_TOKEN` in `.env` as in Option A, then build and run locally:
 
 ```bash
 docker compose -f docker-compose.local.yml up --build -d --wait --wait-timeout 120
@@ -219,7 +223,7 @@ Choose the transport by where the server runs:
 | Your setup | Choose | Client receives |
 | --- | --- | --- |
 | A built clone and the MCP client are on the same machine | `stdio` | A local command plus Trello credentials in the child-process environment |
-| The server runs in Docker, behind a reverse proxy, or on another host | Streamable HTTP | An `/mcp` URL plus an optional bearer token; Trello credentials stay on the server |
+| The server runs in Docker, behind a reverse proxy, or on another host | Streamable HTTP | An `/mcp` URL and the matching bearer token for a protected server |
 
 The [Set up your MCP client guide](docs/client-setup.md) has current, sanitized
 examples for Claude Desktop, Claude Code, Codex CLI, VS Code, OpenCode, MCP
@@ -240,9 +244,12 @@ curl http://127.0.0.1:3000/readyz
 
 If you changed `TRELLO_MCP_HOST_PORT`, replace `3000` with that host port. If you changed `TRELLO_MCP_HOST_BIND_IP` from `127.0.0.1`, use a hostname or IP address that can reach the bound host interface.
 
-Then confirm the MCP client discovers the current 77-tool surface. With an
-intentional read-only credential check, call `auth_whoami` or `auth_token_info`
-from the client. Do not make a write-side Trello call just to prove setup.
+Confirm that the MCP client discovers the expected tools. By default it sees
+the full [tool catalog](#tool-catalog). To expose only three board-reading tools,
+set `TRELLO_ENABLED_TOOLS=board_lists,list_cards,card_get` in the stdio child's
+environment or the HTTP server's environment (including the Compose `.env`).
+Restart the process or recreate the container, then reconnect the client.
+The client guide includes a [read-only check for this selection](docs/client-setup.md#verify-a-selected-catalog).
 
 ## Trello Credentials
 
@@ -272,8 +279,13 @@ attachment-upload requirements.
 | --- | --- | --- | --- |
 | `TRELLO_API_KEY` | yes | | Trello API key. |
 | `TRELLO_TOKEN` | yes | | Trello token for token auth. |
-| `MCP_AUTH_TOKEN` | no | | If set, HTTP MCP requests to `/mcp` require `Authorization: Bearer <token>`. Leave unset for no HTTP bearer-token check. |
+| `HOST` | no | `127.0.0.1` | Direct HTTP listener address. Both Compose files set `0.0.0.0` inside the container. |
+| `MCP_AUTH_TOKEN` | for non-loopback HTTP binds by default | | A separate secret for clients. When set, every request to `/mcp` requires `Authorization: Bearer <token>`. |
+| `MCP_ALLOWED_ORIGINS` | no | | Comma-separated exact browser origins allowed at `/mcp`, in addition to loopback origins. Native clients can omit `Origin`. |
+| `ALLOW_UNAUTHENTICATED_EXPOSURE` | no | `false` | Set `true` to permit a non-loopback HTTP listener without a token when another layer controls access. A configured token is always enforced. |
 | `TRELLO_ATTACHMENT_UPLOAD_ROOT` | no | | Absolute server-side directory that enables local file attachment uploads. Leave unset to disable local uploads. |
+| `TRELLO_ENABLED_TOOLS` | no | All built-in tools | Restrict this instance to the exact, case-sensitive tool names in a comma-separated list. |
+| `TRELLO_DISABLED_TOOLS` | no | None | Remove these exact names, including any also present in the enabled list. |
 | `TRELLO_RATE_LIMIT_CAPACITY` | no | `100` | Token-bucket capacity for Trello requests before the client waits for a refill. Must be a positive integer. |
 | `TRELLO_RATE_LIMIT_REFILL_INTERVAL_MS` | no | `10000` | Token-bucket refill interval in milliseconds. Must be a positive integer. |
 | `TRELLO_RETRY_MAX_ATTEMPTS` | no | `3` | Total attempts for a Trello request when Trello returns HTTP `429`. Must be a positive integer. |
@@ -286,6 +298,16 @@ attachment-upload requirements.
 | `TRELLO_MCP_HOST_PORT` | no | `3000` | Docker Compose host port mapped to the container's fixed internal `3000` listener. |
 | `TRELLO_MCP_IMAGE_TAG` | no | `latest` | Published image tag; `latest` follows `main`, `X.Y` follows the newest patch in that minor release line, and `X.Y.Z` pins to an exact release. |
 | `TRELLO_MCP_NETWORK` | no | `trello-mcp_network` | Docker Compose bridge network name. |
+
+Leave unused selectors unset. Blank entries and unknown names fail startup.
+Disabling every selected tool starts the server with an empty `tools/list`.
+Direct calls to excluded or unknown names receive a top-level JSON-RPC error
+with code `-32602` and message `Tool not found`. HTTP authentication, Trello
+permissions, and the attachment upload root still apply. At the default log
+level, each process writes its selected tool names to stderr at startup.
+See [Read the startup catalog](docs/operations.md#read-the-startup-catalog).
+For failed startup, see
+[Read startup configuration errors](docs/operations.md#read-startup-configuration-errors).
 
 ## Live Trello Smoke Tests
 
@@ -493,14 +515,13 @@ TRELLO_ATTACHMENT_UPLOAD_ROOT=/Users/you/trello-uploads \
   node dist/index.js
 ```
 
-For Docker, mount the upload directory into the container and set the root to the container path:
+For Docker, use the private HTTP `.env` file from the quick start, mount the upload directory into the container and set the root to the container path:
 
 ```bash
 docker run --rm -p 127.0.0.1:3000:3000 \
   -v "$PWD/trello-uploads:/uploads:ro" \
   -e TRELLO_ATTACHMENT_UPLOAD_ROOT=/uploads \
-  -e TRELLO_API_KEY=your-api-key \
-  -e TRELLO_TOKEN=your-token \
+  --env-file .env -e HOST=0.0.0.0 \
   ghcr.io/enthouan/trello-mcp:latest
 ```
 
@@ -532,88 +553,96 @@ See [docs/api-coverage.md](docs/api-coverage.md) for the Trello REST API group c
 
 ## Tool Catalog
 
-<!-- tools:start -->
-**77 tools** are registered. Names, descriptions, and key inputs are generated from `allTools`.
+This reference shows the default registration with both selectors unset. A
+configured instance lists and accepts calls only for its selected tools.
 
-| Name | When to use | Key inputs |
-| --- | --- | --- |
-| `auth_whoami` | Use as a read-only credential diagnostic to confirm which Trello member the configured API key and token authenticate as. | fields |
-| `auth_token_info` | Use as a read-only credential diagnostic to inspect the configured Trello token's owner, expiration, and permissions; it does not create, refresh, revoke, or manage tokens. | fields |
-| `list_boards` | Use first when the user has not provided a board, list, card id, or Trello URL; returns boards visible to the authenticated Trello member. | filter, fields |
-| `board_create` | Use when creating a new Trello board. Creates boards as private by default, can place them in a workspace with workspaceId, and only supports explicit private, workspace, or public visibility. | name, desc, workspaceId, permissionLevel |
-| `board_get` | Use when you need board details, common board preferences, or label names for a known Trello board before listing or summarizing it. | boardId, fields |
-| `board_field_get` | Use when you need one specific board field, such as prefs, labelNames, subscribed, name, description, or URL. | boardId, field |
-| `board_actions` | Use when auditing recent activity or comments across a board; use filter, limit, page, since, before, and fields to keep large histories bounded. | boardId, filter, fields, limit, since, before, page, member, memberFields, memberCreator, memberCreatorFields |
-| `board_lists` | Use when you need the lists on a known Trello board so you can find the right list id before listing or creating cards. | boardId, filter, fields |
-| `board_cards` | Use when you need cards across all lists on a known Trello board for personal planning, review, or summarization. | boardId, filter, fields, limit, since, before |
-| `board_custom_fields` | Use when inspecting custom field definitions on a known Trello board, including dropdown/list options when Trello returns them. | boardId |
-| `board_labels` | Use when discovering labels available on a board before creating or updating cards with labels. | boardId, limit, fields |
-| `board_members` | Use when you need the members who can access a known Trello board before assigning cards or reviewing collaboration; requires token visibility of private boards. | boardId, fields |
-| `board_memberships` | Use when you need board membership records, member roles, or permission context for a known Trello board; use the admins filter when checking board-admin-only operations. | boardId, filter, member, memberFields |
-| `list_workspaces` | Use first when the user asks to show Trello workspaces or needs to choose a workspace before drilling into its boards or members. | filter, fields, paidAccount |
-| `workspace_get` | Use when you need basic Trello workspace metadata, such as display name, description, URL, website, board ids, or preferences. | workspaceId, fields |
-| `workspace_boards` | Use when you need boards in a known Trello workspace so the user can drill into a workspace board. | workspaceId, filter, fields |
-| `workspace_members` | Use when you need members in a known Trello workspace before assignment, auditing, or permission review. | workspaceId, filter, fields |
-| `workspace_actions` | Use when auditing recent activity or comments across a Trello workspace; use filter, limit, page, since, before, and fields to keep large histories bounded. | workspaceId, filter, fields, limit, since, before, page, member, memberFields, memberCreator, memberCreatorFields |
-| `member_get` | Use after member search or board member listing to inspect a Trello member profile by id, username, or me before assignment or auditing. | memberId, fields |
-| `member_boards` | Use when you need boards associated with a known Trello member by id, username, or me; results are limited to boards visible to the configured token. | memberId, filter, fields |
-| `member_cards` | Use when you need cards assigned to a known Trello member by id, username, or me; private board cards require token access to those boards. | memberId, filter, fields, limit, since, before |
-| `member_workspaces` | Use when you need Trello workspaces associated with a known member by id, username, or me; workspace visibility and role permissions constrain results. | memberId, filter, fields, paidAccount |
-| `list_get` | Use when you need metadata for a known Trello list before creating cards in it or changing it. | listId, fields |
-| `list_create` | Use when creating a new Trello list on an existing board. | boardId, name, pos |
-| `list_update` | Use when renaming a Trello list, changing its position, or setting its archive state. | listId, name, closed, pos |
-| `list_archive` | Use when archiving or unarchiving a Trello list while keeping its cards recoverable. | listId, closed |
-| `list_move_to_board` | Move an existing list and its cards to another board, changing who can access them. Use list_update to reorder within the current board. | listId, boardId |
-| `list_actions` | Use when auditing recent activity or comments for a list; use filter, limit, page, since, before, and fields to keep large histories bounded. | listId, filter, fields, limit, since, before, page, member, memberFields, memberCreator, memberCreatorFields |
-| `card_get` | Use when you need the current details of one Trello card by id, short link, or URL before editing or summarizing it. | cardId, fields |
-| `card_board` | Use when you need the board relationship for a known Trello card before moving, labeling, or summarizing its context. | cardId, fields |
-| `card_list` | Use when you need the current list relationship for a known Trello card before moving or reporting its status. | cardId, fields |
-| `card_labels` | Use when listing the labels currently applied to a card, including label ids for add/remove workflows. | cardId |
-| `list_cards` | Use when you need cards in a specific Trello list; use limit, since, before, and fields to keep large lists small. | listId, filter, fields, limit, since, before |
-| `card_create` | Use when the user asks to create a new Trello card in a known list; accepts title, description, due date, members, and labels. | listId, name, desc, due, pos, memberIds, labelIds |
-| `card_update` | Use when changing card metadata such as title, description, due date, due completion, or archive state without moving it. | cardId, name, desc, due, dueComplete, closed |
-| `card_due_date_set` | Use when setting, clearing, or marking completion of a card due date without changing other card metadata. Provide at least one of due or dueComplete. | cardId, due, dueComplete |
-| `card_position_set` | Use when changing only a card's position within its current list; use card_move when changing lists or boards too. | cardId, pos |
-| `card_cover_set` | Use when setting a card cover to an existing attachment id, changing cover display size, or clearing the current attachment cover. | cardId, attachmentId, size, brightness |
-| `card_label_create_and_add` | Create a new board label and apply it to this card. Use card_label_add for an existing label; repeating this creation can create duplicates. | cardId, name, color |
-| `card_delete` | Use only when the user explicitly asks to permanently delete a Trello card; archive instead for reversible removal. | cardId |
-| `card_move` | Use when moving a card to another list, another board, or a different position; this is distinct from general card metadata updates. | cardId, listId, boardId, pos |
-| `card_archive` | Use when the user wants to archive or unarchive a card while keeping it recoverable; do not use for permanent deletion. | cardId, closed |
-| `card_attachments` | Use when listing files or links attached to a card, optionally narrowed by Trello attachment fields or filter. | cardId, fields, filter |
-| `card_attachment_get` | Use when inspecting one existing card attachment by attachment id, including upload metadata when Trello returns it. | cardId, fields, attachmentId |
-| `card_attachment_add_url` | Use when attaching an existing public URL to a card; this does not upload local files. | cardId, url, name, setCover |
-| `card_attachment_upload` | Read a server-local file inside TRELLO_ATTACHMENT_UPLOAD_ROOT and transmit its contents to Trello as a new card attachment. Disabled unless that root is configured; repeated uploads can create duplicates. Use card_attachment_add_url for public links. | cardId, filePath, name, mimeType, setCover |
-| `card_attachment_delete` | Permanently delete an attachment from a card, including Trello's stored file for uploads. This cannot be undone; use card_cover_set to clear a cover without deleting its attachment. | cardId, attachmentId |
-| `card_checklists` | Use when viewing all checklists and checklist items currently on a card. | cardId |
-| `card_checklist_create` | Use when adding a new checklist to an existing card, optionally copied from another checklist. | cardId, name, sourceChecklistId |
-| `card_checklist_update` | Use when renaming a Trello card checklist or changing the checklist's position on its card. Provide at least one of name or pos. | checklistId, name, pos |
-| `card_checklist_delete` | Permanently delete a checklist and all its items from a card. This cannot be undone; use card_checklist_item_delete to remove only one item. | cardId, checklistId |
-| `card_checklist_item_create` | Use when adding a new item to an existing Trello checklist on a card. | checklistId, name, pos, checked, due, dueReminder, memberId |
-| `card_checklist_items` | Use when listing the items in one Trello checklist, including complete and incomplete items by default. | checklistId, filter, fields |
-| `card_checklist_item_update` | Use when editing a Trello card checklist item text, due date, member assignment, completion state, checklist, or position. | cardId, checkItemId, name, state, checklistId, pos, due, dueReminder, memberId |
-| `card_checklist_item_set_checked` | Use when checking or unchecking a Trello card checklist item without changing other item fields. | cardId, checkItemId, checked |
-| `card_checklist_item_move` | Use when moving a Trello checklist item to another checklist on the same card or to a different position. | cardId, checkItemId, checklistId, pos |
-| `card_checklist_item_delete` | Permanently delete one checklist item. This cannot be undone; use card_checklist_item_set_checked to mark completion while keeping the item. | cardId, checkItemId |
-| `card_custom_field_items` | Use when reading all custom field item values currently set on a Trello card. | cardId |
-| `card_custom_field_set` | Set or replace one card custom field value, using the existing definition's type from custom_field_get. Use custom_field_options to find list option ids and card_custom_field_clear to remove a value. | cardId, customFieldId, type, text, number, date, checked, optionId |
-| `card_custom_field_clear` | Clear one card's custom field value without deleting the board's field definition. Restoring it requires setting the previous value with card_custom_field_set. | cardId, customFieldId |
-| `card_members` | Use when listing members assigned to a card; requires token access to the card's board. Use fields to keep member output small. | cardId, fields |
-| `card_member_add` | Use when assigning a Trello member to a card by member id; requires write access to the card's board and a member who can be assigned to that board. | cardId, memberId |
-| `card_member_remove` | Use when unassigning a Trello member from a card by member id; requires write access to the card's board. | cardId, memberId |
-| `card_comment_add` | Add a new comment to a Trello card and return its comment action. Repeating the call creates another comment; use card_comment_update to edit an existing comment. | cardId, text |
-| `card_comment_update` | Use when editing the text of an existing Trello card comment by its comment action id. | actionId, text |
-| `card_comment_delete` | Permanently delete a card comment by its action id. This cannot be undone; use card_comment_update to edit the text instead. | actionId |
-| `card_actions` | Use when auditing recent activity or comments for a card; use filter, limit, page, since, before, and fields to page large histories. | cardId, filter, fields, limit, since, before, page, member, memberFields, memberCreator, memberCreatorFields |
-| `label_get` | Use when you need the current name, color, or board for a specific Trello label before editing it. | labelId |
-| `label_create` | Use when creating a new reusable label on a Trello board before applying it to cards. | boardId, name, color |
-| `label_update` | Use when renaming a Trello label or changing its color without changing any card assignments. | labelId, name, color |
-| `label_delete` | Use only when explicitly asked to permanently delete a board label, removing it from every card using it. Use card_label_remove to unassign it from just one card while preserving the label. | labelId |
-| `card_label_add` | Use when applying an existing Trello label to a card by label id. | cardId, labelId |
-| `card_label_remove` | Use when removing an existing Trello label from a card by label id. | cardId, labelId |
-| `custom_field_get` | Use when you need one Trello custom field definition by id, including its type and any dropdown/list options Trello returns. | customFieldId |
-| `custom_field_options` | Use when listing the available options for a Trello dropdown/list custom field before setting a card list custom field value. | customFieldId |
-| `search` | Search Trello and return grouped cards, boards, members, and workspaces visible to the token. Defaults to cards and boards; scope and limit results, and use cardsPage for card pagination. Use search_members for a focused member lookup. | query, modelTypes, boardIds, organizationIds, cardIds, cardFields, boardFields, memberFields, organizationFields, cardsLimit, boardsLimit, membersLimit, organizationsLimit, cardsPage, partial, includeCardBoard, includeCardList, includeCardMembers, includeBoardOrganization |
-| `search_members` | Use when looking up Trello members by name or username, optionally scoped to a board or workspace; scoped searches require token access to that board or workspace. | query, limit, boardId, organizationId, onlyOrgMembers |
+All tools interact with Trello. The catalog describes each tool's effect and
+what can happen when you call it again with identical arguments. Follow your
+client's approval and retry policy. See the
+[website catalog](https://trello-mcp.com/reference/tools/) for the full legend.
+
+<!-- tools:start -->
+**77 tools** are registered. Names, descriptions, key inputs, and behavior are generated from `allTools`.
+
+| Name | When to use | Key inputs | Behavior |
+| --- | --- | --- | --- |
+| `auth_whoami` | Use as a read-only credential diagnostic to confirm which Trello member the configured API key and token authenticate as. | fields | Read-only |
+| `auth_token_info` | Use as a read-only credential diagnostic to inspect the configured Trello token's owner, expiration, and permissions; it does not create, refresh, revoke, or manage tokens. | fields | Read-only |
+| `list_boards` | Use first when the user has not provided a board, list, card id, or Trello URL; returns boards visible to the authenticated Trello member. | filter, fields | Read-only |
+| `board_create` | Use when creating a new Trello board. Creates boards as private by default, can place them in a workspace with workspaceId, and only supports explicit private, workspace, or public visibility. | name, desc, workspaceId, permissionLevel | Additive · May change on repeat |
+| `board_get` | Use when you need board details, common board preferences, or label names for a known Trello board before listing or summarizing it. | boardId, fields | Read-only |
+| `board_field_get` | Use when you need one specific board field, such as prefs, labelNames, subscribed, name, description, or URL. | boardId, field | Read-only |
+| `board_actions` | Use when auditing recent activity or comments across a board; use filter, limit, page, since, before, and fields to keep large histories bounded. | boardId, filter, fields, limit, since, before, page, member, memberFields, memberCreator, memberCreatorFields | Read-only |
+| `board_lists` | Use when you need the lists on a known Trello board so you can find the right list id before listing or creating cards. | boardId, filter, fields | Read-only |
+| `board_cards` | Use when you need cards across all lists on a known Trello board for personal planning, review, or summarization. | boardId, filter, fields, limit, since, before | Read-only |
+| `board_custom_fields` | Use when inspecting custom field definitions on a known Trello board, including dropdown/list options when Trello returns them. | boardId | Read-only |
+| `board_labels` | Use when discovering labels available on a board before creating or updating cards with labels. | boardId, limit, fields | Read-only |
+| `board_members` | Use when you need the members who can access a known Trello board before assigning cards or reviewing collaboration; requires token visibility of private boards. | boardId, fields | Read-only |
+| `board_memberships` | Use when you need board membership records, member roles, or permission context for a known Trello board; use the admins filter when checking board-admin-only operations. | boardId, filter, member, memberFields | Read-only |
+| `list_workspaces` | Use first when the user asks to show Trello workspaces or needs to choose a workspace before drilling into its boards or members. | filter, fields, paidAccount | Read-only |
+| `workspace_get` | Use when you need basic Trello workspace metadata, such as display name, description, URL, website, board ids, or preferences. | workspaceId, fields | Read-only |
+| `workspace_boards` | Use when you need boards in a known Trello workspace so the user can drill into a workspace board. | workspaceId, filter, fields | Read-only |
+| `workspace_members` | Use when you need members in a known Trello workspace before assignment, auditing, or permission review. | workspaceId, filter, fields | Read-only |
+| `workspace_actions` | Use when auditing recent activity or comments across a Trello workspace; use filter, limit, page, since, before, and fields to keep large histories bounded. | workspaceId, filter, fields, limit, since, before, page, member, memberFields, memberCreator, memberCreatorFields | Read-only |
+| `member_get` | Use after member search or board member listing to inspect a Trello member profile by id, username, or me before assignment or auditing. | memberId, fields | Read-only |
+| `member_boards` | Use when you need boards associated with a known Trello member by id, username, or me; results are limited to boards visible to the configured token. | memberId, filter, fields | Read-only |
+| `member_cards` | Use when you need cards assigned to a known Trello member by id, username, or me; private board cards require token access to those boards. | memberId, filter, fields, limit, since, before | Read-only |
+| `member_workspaces` | Use when you need Trello workspaces associated with a known member by id, username, or me; workspace visibility and role permissions constrain results. | memberId, filter, fields, paidAccount | Read-only |
+| `list_get` | Use when you need metadata for a known Trello list before creating cards in it or changing it. | listId, fields | Read-only |
+| `list_create` | Use when creating a new Trello list on an existing board. | boardId, name, pos | Additive · May change on repeat |
+| `list_update` | Use when renaming a Trello list, changing its position, or setting its archive state. | listId, name, closed, pos | May overwrite or remove · May change on repeat |
+| `list_archive` | Use when archiving or unarchiving a Trello list while keeping its cards recoverable. | listId, closed | May overwrite or remove · No added effect on repeat |
+| `list_move_to_board` | Move an existing list and its cards to another board, changing who can access them. Use list_update to reorder within the current board. | listId, boardId | May overwrite or remove · May change on repeat |
+| `list_actions` | Use when auditing recent activity or comments for a list; use filter, limit, page, since, before, and fields to keep large histories bounded. | listId, filter, fields, limit, since, before, page, member, memberFields, memberCreator, memberCreatorFields | Read-only |
+| `card_get` | Use when you need the current details of one Trello card by id, short link, or URL before editing or summarizing it. | cardId, fields | Read-only |
+| `card_board` | Use when you need the board relationship for a known Trello card before moving, labeling, or summarizing its context. | cardId, fields | Read-only |
+| `card_list` | Use when you need the current list relationship for a known Trello card before moving or reporting its status. | cardId, fields | Read-only |
+| `card_labels` | Use when listing the labels currently applied to a card, including label ids for add/remove workflows. | cardId | Read-only |
+| `list_cards` | Use when you need cards in a specific Trello list; use limit, since, before, and fields to keep large lists small. | listId, filter, fields, limit, since, before | Read-only |
+| `card_create` | Use when the user asks to create a new Trello card in a known list; accepts title, description, due date, members, and labels. | listId, name, desc, due, pos, memberIds, labelIds | Additive · May change on repeat |
+| `card_update` | Use when changing card metadata such as title, description, due date, due completion, or archive state without moving it. | cardId, name, desc, due, dueComplete, closed | May overwrite or remove · No added effect on repeat |
+| `card_due_date_set` | Use when setting, clearing, or marking completion of a card due date without changing other card metadata. Provide at least one of due or dueComplete. | cardId, due, dueComplete | May overwrite or remove · No added effect on repeat |
+| `card_position_set` | Use when changing only a card's position within its current list; use card_move when changing lists or boards too. | cardId, pos | May overwrite or remove · May change on repeat |
+| `card_cover_set` | Use when setting a card cover to an existing attachment id, changing cover display size, or clearing the current attachment cover. | cardId, attachmentId, size, brightness | May overwrite or remove · No added effect on repeat |
+| `card_label_create_and_add` | Create a new board label and apply it to this card. Use card_label_add for an existing label; repeating this creation can create duplicates. | cardId, name, color | Additive · May change on repeat |
+| `card_delete` | Use only when the user explicitly asks to permanently delete a Trello card; archive instead for reversible removal. | cardId | May overwrite or remove · No added effect on repeat |
+| `card_move` | Use when moving a card to another list, another board, or a different position; this is distinct from general card metadata updates. | cardId, listId, boardId, pos | May overwrite or remove · May change on repeat |
+| `card_archive` | Use when the user wants to archive or unarchive a card while keeping it recoverable; do not use for permanent deletion. | cardId, closed | May overwrite or remove · No added effect on repeat |
+| `card_attachments` | Use when listing files or links attached to a card, optionally narrowed by Trello attachment fields or filter. | cardId, fields, filter | Read-only |
+| `card_attachment_get` | Use when inspecting one existing card attachment by attachment id, including upload metadata when Trello returns it. | cardId, fields, attachmentId | Read-only |
+| `card_attachment_add_url` | Use when attaching an existing public URL to a card; this does not upload local files. | cardId, url, name, setCover | May overwrite or remove · May change on repeat |
+| `card_attachment_upload` | Read a server-local file inside TRELLO_ATTACHMENT_UPLOAD_ROOT and transmit its contents to Trello as a new card attachment. Disabled unless that root is configured; repeated uploads can create duplicates. Use card_attachment_add_url for public links. | cardId, filePath, name, mimeType, setCover | May overwrite or remove · May change on repeat |
+| `card_attachment_delete` | Permanently delete an attachment from a card, including Trello's stored file for uploads. This cannot be undone; use card_cover_set to clear a cover without deleting its attachment. | cardId, attachmentId | May overwrite or remove · No added effect on repeat |
+| `card_checklists` | Use when viewing all checklists and checklist items currently on a card. | cardId | Read-only |
+| `card_checklist_create` | Use when adding a new checklist to an existing card, optionally copied from another checklist. | cardId, name, sourceChecklistId | Additive · May change on repeat |
+| `card_checklist_update` | Use when renaming a Trello card checklist or changing the checklist's position on its card. Provide at least one of name or pos. | checklistId, name, pos | May overwrite or remove · May change on repeat |
+| `card_checklist_delete` | Permanently delete a checklist and all its items from a card. This cannot be undone; use card_checklist_item_delete to remove only one item. | cardId, checklistId | May overwrite or remove · No added effect on repeat |
+| `card_checklist_item_create` | Use when adding a new item to an existing Trello checklist on a card. | checklistId, name, pos, checked, due, dueReminder, memberId | Additive · May change on repeat |
+| `card_checklist_items` | Use when listing the items in one Trello checklist, including complete and incomplete items by default. | checklistId, filter, fields | Read-only |
+| `card_checklist_item_update` | Use when editing a Trello card checklist item text, due date, member assignment, completion state, checklist, or position. | cardId, checkItemId, name, state, checklistId, pos, due, dueReminder, memberId | May overwrite or remove · May change on repeat |
+| `card_checklist_item_set_checked` | Use when checking or unchecking a Trello card checklist item without changing other item fields. | cardId, checkItemId, checked | May overwrite or remove · No added effect on repeat |
+| `card_checklist_item_move` | Use when moving a Trello checklist item to another checklist on the same card or to a different position. | cardId, checkItemId, checklistId, pos | May overwrite or remove · May change on repeat |
+| `card_checklist_item_delete` | Permanently delete one checklist item. This cannot be undone; use card_checklist_item_set_checked to mark completion while keeping the item. | cardId, checkItemId | May overwrite or remove · No added effect on repeat |
+| `card_custom_field_items` | Use when reading all custom field item values currently set on a Trello card. | cardId | Read-only |
+| `card_custom_field_set` | Set or replace one card custom field value, using the existing definition's type from custom_field_get. Use custom_field_options to find list option ids and card_custom_field_clear to remove a value. | cardId, customFieldId, type, text, number, date, checked, optionId | May overwrite or remove · No added effect on repeat |
+| `card_custom_field_clear` | Clear one card's custom field value without deleting the board's field definition. Restoring it requires setting the previous value with card_custom_field_set. | cardId, customFieldId | May overwrite or remove · No added effect on repeat |
+| `card_members` | Use when listing members assigned to a card; requires token access to the card's board. Use fields to keep member output small. | cardId, fields | Read-only |
+| `card_member_add` | Use when assigning a Trello member to a card by member id; requires write access to the card's board and a member who can be assigned to that board. | cardId, memberId | Additive · May change on repeat |
+| `card_member_remove` | Use when unassigning a Trello member from a card by member id; requires write access to the card's board. | cardId, memberId | May overwrite or remove · No added effect on repeat |
+| `card_comment_add` | Add a new comment to a Trello card and return its comment action. Repeating the call creates another comment; use card_comment_update to edit an existing comment. | cardId, text | Additive · May change on repeat |
+| `card_comment_update` | Use when editing the text of an existing Trello card comment by its comment action id. | actionId, text | May overwrite or remove · No added effect on repeat |
+| `card_comment_delete` | Permanently delete a card comment by its action id. This cannot be undone; use card_comment_update to edit the text instead. | actionId | May overwrite or remove · No added effect on repeat |
+| `card_actions` | Use when auditing recent activity or comments for a card; use filter, limit, page, since, before, and fields to page large histories. | cardId, filter, fields, limit, since, before, page, member, memberFields, memberCreator, memberCreatorFields | Read-only |
+| `label_get` | Use when you need the current name, color, or board for a specific Trello label before editing it. | labelId | Read-only |
+| `label_create` | Use when creating a new reusable label on a Trello board before applying it to cards. | boardId, name, color | Additive · May change on repeat |
+| `label_update` | Use when renaming a Trello label or changing its color without changing any card assignments. | labelId, name, color | May overwrite or remove · No added effect on repeat |
+| `label_delete` | Use only when explicitly asked to permanently delete a board label, removing it from every card using it. Use card_label_remove to unassign it from just one card while preserving the label. | labelId | May overwrite or remove · No added effect on repeat |
+| `card_label_add` | Use when applying an existing Trello label to a card by label id. | cardId, labelId | Additive · May change on repeat |
+| `card_label_remove` | Use when removing an existing Trello label from a card by label id. | cardId, labelId | May overwrite or remove · No added effect on repeat |
+| `custom_field_get` | Use when you need one Trello custom field definition by id, including its type and any dropdown/list options Trello returns. | customFieldId | Read-only |
+| `custom_field_options` | Use when listing the available options for a Trello dropdown/list custom field before setting a card list custom field value. | customFieldId | Read-only |
+| `search` | Search Trello and return grouped cards, boards, members, and workspaces visible to the token. Defaults to cards and boards; scope and limit results, and use cardsPage for card pagination. Use search_members for a focused member lookup. | query, modelTypes, boardIds, organizationIds, cardIds, cardFields, boardFields, memberFields, organizationFields, cardsLimit, boardsLimit, membersLimit, organizationsLimit, cardsPage, partial, includeCardBoard, includeCardList, includeCardMembers, includeBoardOrganization | Read-only |
+| `search_members` | Use when looking up Trello members by name or username, optionally scoped to a board or workspace; scoped searches require token access to that board or workspace. | query, limit, boardId, organizationId, onlyOrgMembers | Read-only |
 <!-- tools:end -->
 
 Regenerate the catalog with:
@@ -639,7 +668,7 @@ MCP client
 
 - `src/index.ts` starts stdio or HTTP transport.
 - `src/server.ts` creates the MCP server and registers tools.
-- `src/http-auth.ts` enforces the optional `MCP_AUTH_TOKEN` bearer check on HTTP MCP requests.
+- `src/http-auth.ts` enforces the configured `MCP_AUTH_TOKEN` bearer check on HTTP MCP requests.
 - `src/trello/auth.ts` defines the read-only `auth_whoami` and `auth_token_info` credential diagnostics.
 - `src/trello/client.ts` owns Trello HTTP requests, auth query parameters, retries, and response parsing.
 - `src/trello/boards.ts` defines board discovery and board-level list, card, label, member, and custom field tools.
@@ -659,7 +688,7 @@ MCP client
 - Trello credentials stay in your environment or MCP client config.
 - Logs redact `TRELLO_API_KEY`, `TRELLO_TOKEN`, `MCP_AUTH_TOKEN`, authorization headers, and common key/token fields.
 - Trello API requests use HTTPS.
-- Set `MCP_AUTH_TOKEN` for a basic shared-secret check on HTTP MCP traffic. This does not replace HTTPS, reverse-proxy authentication, IP allowlists, or careful host binding.
+- Direct HTTP binds to loopback by default. For remote access, set `MCP_AUTH_TOKEN` and use HTTPS. Add each trusted remote browser client's exact origin to `MCP_ALLOWED_ORIGINS`.
 - Local file attachment uploads are disabled unless `TRELLO_ATTACHMENT_UPLOAD_ROOT` is configured; upload paths are restricted to that directory.
 - Tests use mocks and injected fetchers instead of live Trello calls.
 - Do not publish `.env` files or paste tokens into issues and PRs.

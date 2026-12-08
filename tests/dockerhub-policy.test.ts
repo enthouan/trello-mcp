@@ -4,15 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  freshReleases,
-  planMirrorTag,
-  publishMirrorTag,
+  planExactTag,
+  publishExactTag,
   selectedRelease,
-} from "../scripts/lib/docker-hub-mirror.js";
-import {
-  type MirrorIdentity,
-  MissingContent,
-} from "../scripts/lib/mirror-registry.js";
+  verifyRemoteRelease,
+} from "../scripts/lib/dockerhub-policy.js";
+import { MissingContent } from "../scripts/lib/dockerhub-registry.js";
 
 const repo = "enthouan/trello-mcp";
 const upstream = `https://github.com/${repo}.git`;
@@ -47,7 +44,7 @@ const recovery = {
   EXPECTED_TAG_OBJECT: "",
   GITHUB_EVENT_NAME: "workflow_dispatch",
   GITHUB_REF: "refs/heads/main",
-  GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/docker-hub-mirror.yml@refs/heads/main`,
+  GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/dockerhub.yml@refs/heads/main`,
   GITHUB_SHA: newer.revision,
 };
 const schema = JSON.parse(
@@ -92,7 +89,7 @@ function mockGit(head: string) {
   });
 }
 
-describe("mirror release selection", () => {
+describe("Docker Hub release selection", () => {
   it("consumes the verified digest and commit only on the canonical stable release workflow", () => {
     const git = mockGit(revision);
     expect(selectedRelease(releaseEnv, git, schema)).toMatchObject({
@@ -134,7 +131,7 @@ describe("mirror release selection", () => {
         { ...recovery, EXPECTED_TAG_OBJECT: revision },
         git,
         schema,
-        "latest",
+        "exact",
       ).tagObject,
     ).toBe(revision);
     for (const file of ["README.md", "server.json", "package.json"])
@@ -153,13 +150,17 @@ describe("mirror release selection", () => {
         schema,
       ),
     ).toThrow();
-    expect(() =>
-      selectedRelease(
-        { ...recovery, GITHUB_WORKFLOW_REF: releaseEnv.GITHUB_WORKFLOW_REF },
-        git,
-        schema,
-      ),
-    ).toThrow();
+    for (const workflowRef of [
+      releaseEnv.GITHUB_WORKFLOW_REF,
+      `${repo}/.github/workflows/dockerhub-recovery.yml@refs/heads/main`,
+    ])
+      expect(() =>
+        selectedRelease(
+          { ...recovery, GITHUB_WORKFLOW_REF: workflowRef },
+          git,
+          schema,
+        ),
+      ).toThrow(/reviewed workflow from main/);
     expect(() =>
       selectedRelease(recovery, mockGit(older.revision), schema),
     ).toThrow();
@@ -203,7 +204,7 @@ describe("mirror release selection", () => {
   it("refreshes protected main and private annotated tag refs including deletions and retags", {
     timeout: 30_000,
   }, () => {
-    const dir = mkdtempSync(join(tmpdir(), "trello-mirror-git-"));
+    const dir = mkdtempSync(join(tmpdir(), "trello-dockerhub-git-"));
     const remote = join(dir, "upstream");
     const clone = join(dir, "checkout");
     const run = (cwd: string, args: string[]) =>
@@ -237,61 +238,28 @@ describe("mirror release selection", () => {
         clone,
         args.map((arg) => (arg === upstream ? remote : arg)),
       );
-    const makeRelease = (ver: string, metadata = manifest(ver)) => {
-      writeFileSync(
-        join(remote, "package.json"),
-        JSON.stringify({ name: "trello-mcp", version: ver }),
-      );
-      writeFileSync(join(remote, "server.json"), metadata);
-      remoteGit("add", "package.json", "server.json");
-      remoteGit("commit", "-m", ver);
-      remoteGit("tag", "-a", `v${ver}`, "-m", ver);
-      return remoteGit("rev-parse", "HEAD");
-    };
     try {
       run(dir, ["init", "-b", "main", remote]);
-      const commit = makeRelease(version);
-      const target = { ...selected, revision: commit };
-      run(dir, ["clone", remote, clone]);
-      const futureManifest = {
-        ...JSON.parse(manifest(newer.version)),
-        $schema:
-          "https://static.modelcontextprotocol.io/schemas/2027-01-01/server.schema.json",
-        title: "Trello MCP Server",
+      writeFileSync(join(remote, "README.md"), "Trello MCP");
+      remoteGit("add", "README.md");
+      remoteGit("commit", "-m", version);
+      remoteGit("tag", "-a", `v${version}`, "-m", version);
+      const commit = remoteGit("rev-parse", "HEAD");
+      const target = {
+        ...selected,
+        revision: commit,
+        tagObject: remoteGit("rev-parse", `v${version}`),
       };
-      const latestCommit = makeRelease(
-        newer.version,
-        JSON.stringify(futureManifest),
-      );
-      remoteGit("tag", "v20.0.0");
-      remoteGit("tag", "-a", "v30.0.0", "-m", "mismatched metadata");
-      remoteGit("checkout", "-b", "off-main");
-      makeRelease("40.0.0");
-      remoteGit("checkout", "main");
-      expect(freshReleases(target, local)).toEqual(
-        new Map([
-          [version, commit],
-          [newer.version, latestCommit],
-        ]),
-      );
-      const unfamiliar = "3.0.0";
-      makeRelease(
-        unfamiliar,
-        JSON.stringify({
-          version: unfamiliar,
-          distribution: { image: "unknown" },
-        }),
-      );
-      expect(() => freshReleases(target, local)).toThrow(
-        /Cannot determine release coordinates/,
-      );
-      remoteGit("tag", "-d", `v${unfamiliar}`);
+      run(dir, ["clone", remote, clone]);
+      verifyRemoteRelease(target, local);
+      // A newer release with a different schema cannot block this exact version.
+      remoteGit("commit", "--allow-empty", "-m", "next release");
+      remoteGit("tag", "-a", `v${newer.version}`, "-m", newer.version);
+      verifyRemoteRelease(target, local);
       remoteGit("tag", "-d", `v${version}`);
-      expect(() => freshReleases(target, local)).toThrow(
-        /remote annotated tag/,
-      );
+      expect(() => verifyRemoteRelease(target, local)).toThrow();
       remoteGit("tag", `v${version}`, commit);
-      expect(() => freshReleases(target, local)).toThrow(
+      expect(() => verifyRemoteRelease(target, local)).toThrow(
         /remote annotated tag/,
       );
       remoteGit(
@@ -302,18 +270,11 @@ describe("mirror release selection", () => {
         "-m",
         "new tag object on same commit",
       );
-      expect(() => freshReleases(target, local)).toThrow(
+      expect(() => verifyRemoteRelease(target, local)).toThrow(
         /remote annotated tag/,
       );
-      remoteGit(
-        "tag",
-        "-fa",
-        `v${version}`,
-        latestCommit,
-        "-m",
-        "moved commit",
-      );
-      expect(() => freshReleases(target, local)).toThrow(
+      remoteGit("tag", "-fa", `v${version}`, "HEAD", "-m", "moved commit");
+      expect(() => verifyRemoteRelease(target, local)).toThrow(
         /remote annotated tag/,
       );
     } finally {
@@ -324,20 +285,9 @@ describe("mirror release selection", () => {
 
 function fixture() {
   const tags = new Map<string, string>();
-  const releases = new Map([
-    [version, revision],
-    [older.version, older.revision],
-  ]);
   const deps = {
-    releases: vi.fn(() => releases),
+    verifyRelease: vi.fn(() => {}),
     tagDigest: vi.fn(async (tag: string) => tags.get(tag) ?? null),
-    identity: vi.fn(async (hash: string): Promise<MirrorIdentity> => {
-      const known = [selected, older, newer].find(
-        (image) => image.digest === hash,
-      );
-      if (!known) throw new Error("Invalid alias identity");
-      return known;
-    }),
     verify: vi.fn(async (): Promise<unknown> => ({ digest })),
     sleep: vi.fn(async (_ms: number) => {}),
   };
@@ -345,25 +295,23 @@ function fixture() {
     tags.set(tag, digest);
     return true;
   });
-  const authenticate = vi.fn(async () => {});
   const writer = async (tag: string, guard: () => Promise<void>) => {
-    await authenticate();
     await guard();
     return copy(tag);
   };
-  return { tags, releases, deps, copy, authenticate, writer };
+  return { tags, deps, copy, writer };
 }
 
 describe("Docker Hub publication policy", () => {
   it("copies an absent exact tag once, then anonymously verifies and reuses it", async () => {
     const { deps, copy, writer } = fixture();
-    expect((await planMirrorTag(version, selected, deps)).action).toBe("copy");
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).resolves.toContain("copied and verified");
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).resolves.toContain("reused");
+    expect((await planExactTag(selected, deps)).action).toBe("copy");
+    await expect(publishExactTag(selected, deps, writer)).resolves.toContain(
+      "copied and verified",
+    );
+    await expect(publishExactTag(selected, deps, writer)).resolves.toContain(
+      "reused",
+    );
     expect(copy).toHaveBeenCalledTimes(1);
     expect(deps.verify).toHaveBeenCalledTimes(2);
   });
@@ -372,10 +320,9 @@ describe("Docker Hub publication policy", () => {
     const { tags, deps, copy, writer } = fixture();
     tags.set(version, digest);
     deps.verify.mockRejectedValueOnce(new MissingContent("child missing"));
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).resolves.toContain(digest);
-    expect(deps.identity).not.toHaveBeenCalled();
+    await expect(publishExactTag(selected, deps, writer)).resolves.toContain(
+      digest,
+    );
     expect(copy).toHaveBeenCalledOnce();
     for (const error of [
       "authentication",
@@ -384,32 +331,32 @@ describe("Docker Hub publication policy", () => {
       "rate limit",
     ]) {
       deps.verify.mockRejectedValueOnce(new Error(error));
-      await expect(
-        publishMirrorTag(version, selected, deps, writer),
-      ).rejects.toThrow(error);
+      await expect(publishExactTag(selected, deps, writer)).rejects.toThrow(
+        error,
+      );
     }
     tags.set(version, older.digest);
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/Immutable conflict/);
+    await expect(publishExactTag(selected, deps, writer)).rejects.toThrow(
+      /Immutable conflict/,
+    );
     expect(copy).toHaveBeenCalledOnce();
   });
 
-  it("allows preview of an interrupted graph shared by exact and latest, then repairs exact first", async () => {
+  it("previews and repairs incomplete exact graphs without reading or moving latest", async () => {
     const { tags, deps, copy, writer } = fixture();
     tags.set(version, digest);
-    tags.set("latest", digest);
-    deps.verify.mockRejectedValueOnce(new MissingContent("layer missing"));
-    expect((await planMirrorTag("latest", selected, deps)).action).toBe(
-      "repair",
-    );
-    deps.verify.mockRejectedValueOnce(new MissingContent("layer missing"));
     await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/exact image graph/);
+      publishExactTag({ ...selected, version: "latest" }, deps, writer),
+    ).rejects.toThrow();
+    tags.set("latest", newer.digest);
     deps.verify.mockRejectedValueOnce(new MissingContent("layer missing"));
-    await publishMirrorTag(version, selected, deps, writer);
-    await publishMirrorTag("latest", selected, deps, writer);
+    expect((await planExactTag(selected, deps)).action).toBe("repair");
+    deps.verify.mockRejectedValueOnce(new MissingContent("layer missing"));
+    await publishExactTag(selected, deps, writer);
+    expect(tags.get("latest")).toBe(newer.digest);
+    expect(deps.tagDigest.mock.calls.every(([tag]) => tag === version)).toBe(
+      true,
+    );
     expect(copy.mock.calls).toEqual([[version]]);
   });
 
@@ -422,104 +369,47 @@ describe("Docker Hub publication policy", () => {
     deps.verify.mockRejectedValueOnce(
       new MissingContent("replica still missing layer"),
     );
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).resolves.toContain("uncertain copy response");
+    await expect(publishExactTag(selected, deps, writer)).resolves.toContain(
+      "uncertain copy response",
+    );
     expect(copy).toHaveBeenCalledOnce();
     tags.clear();
     copy.mockResolvedValueOnce(false);
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/remains unconfirmed/);
+    await expect(publishExactTag(selected, deps, writer)).rejects.toThrow(
+      /remains unconfirmed/,
+    );
     expect(copy).toHaveBeenCalledTimes(2);
     expect(deps.sleep).toHaveBeenCalledTimes(5);
     copy.mockImplementationOnce(async (tag) => {
       tags.set(tag, older.digest);
       return false;
     });
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/Conflicting Docker Hub read-back/);
+    await expect(publishExactTag(selected, deps, writer)).rejects.toThrow(
+      /Conflicting Docker Hub read-back/,
+    );
     expect(copy).toHaveBeenCalledTimes(3);
   });
 
   it("blocks changed or missing release refs, destination races, and failed reads before writing", async () => {
     const { deps, copy, writer } = fixture();
-    for (const tags of [new Map(), new Map([[version, older.revision]])]) {
-      deps.releases
-        .mockReturnValueOnce(new Map([[version, revision]]))
-        .mockReturnValueOnce(tags);
-      await expect(
-        publishMirrorTag(version, selected, deps, writer),
-      ).rejects.toThrow(/moved/);
-    }
+    deps.verifyRelease
+      .mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => {
+        throw new Error("remote annotated tag moved");
+      });
+    await expect(publishExactTag(selected, deps, writer)).rejects.toThrow(
+      /moved/,
+    );
     deps.tagDigest
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(older.digest);
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/Destination changed/);
+    await expect(publishExactTag(selected, deps, writer)).rejects.toThrow(
+      /Destination changed/,
+    );
     deps.tagDigest.mockRejectedValueOnce(new Error("public read denied"));
-    await expect(
-      publishMirrorTag(version, selected, deps, writer),
-    ).rejects.toThrow(/denied/);
-    expect(copy).not.toHaveBeenCalled();
-  });
-
-  it("advances latest numerically only after its exact destination matches", async () => {
-    const { tags, deps, copy, writer } = fixture();
-    tags.set("latest", older.digest);
-    tags.set(older.version, older.digest);
-    expect((await planMirrorTag("latest", selected, deps)).action).toBe("copy");
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/Exact Docker Hub tag/);
-    tags.set(version, digest);
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).resolves.toContain(digest);
-    expect(copy).toHaveBeenCalledOnce();
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).resolves.toContain("reused");
-    tags.delete(version);
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/Exact Docker Hub tag/);
-    expect(copy).toHaveBeenCalledOnce();
-  });
-
-  it("preserves a newer tag arriving during login and a newer destination during a backfill", async () => {
-    const { tags, releases, deps, copy, writer, authenticate } = fixture();
-    tags.set(version, digest);
-    authenticate.mockImplementationOnce(async () => {
-      releases.set(newer.version, newer.revision);
-    });
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).resolves.toContain("owns latest");
-    tags.set("latest", newer.digest);
-    tags.set(newer.version, newer.digest);
-    releases.delete(newer.version);
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).resolves.toContain("already identifies newer");
-    expect(copy).not.toHaveBeenCalled();
-  });
-
-  it("rejects conflicting older aliases, even when a newer remote tag reserves latest", async () => {
-    const { tags, releases, deps, copy, writer } = fixture();
-    tags.set(version, digest);
-    tags.set("latest", older.digest);
-    releases.set(newer.version, newer.revision);
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/differs from its exact/);
-    tags.set(older.version, older.digest);
-    releases.set(older.version, newer.revision);
-    await expect(
-      publishMirrorTag("latest", selected, deps, writer),
-    ).rejects.toThrow(/conflicting Git/);
+    await expect(publishExactTag(selected, deps, writer)).rejects.toThrow(
+      /denied/,
+    );
     expect(copy).not.toHaveBeenCalled();
   });
 });

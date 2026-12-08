@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineTool } from "../utils/tool.js";
 import { ActionAuditInput, buildActionAuditQuery } from "./actions.js";
+import { trelloAnnotations } from "./annotations.js";
 import {
   DEFAULT_LIST_FIELDS,
   fieldsSchema,
@@ -49,6 +50,7 @@ const ListActionsInput = ListIdInput.merge(ActionAuditInput);
 export const listTools = [
   defineTool({
     name: "list_get",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when you need metadata for a known Trello list before creating cards in it or changing it.",
     inputSchema: ListIdInput.merge(ListFieldsInput),
@@ -61,6 +63,7 @@ export const listTools = [
   }),
   defineTool({
     name: "list_create",
+    annotations: trelloAnnotations.additive,
     description: "Use when creating a new Trello list on an existing board.",
     inputSchema: CreateListInput,
     handler: async ({ boardId, ...input }, { trello }) =>
@@ -73,6 +76,8 @@ export const listTools = [
   }),
   defineTool({
     name: "list_update",
+    // Trello resolves relative positions against current board order.
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Use when renaming a Trello list, changing its position, or setting its archive state.",
     inputSchema: UpdateListInput,
@@ -86,6 +91,7 @@ export const listTools = [
   }),
   defineTool({
     name: "list_archive",
+    annotations: trelloAnnotations.idempotentDestructive,
     description:
       "Use when archiving or unarchiving a Trello list while keeping its cards recoverable.",
     inputSchema: ListIdInput.extend({
@@ -104,6 +110,8 @@ export const listTools = [
   }),
   defineTool({
     name: "list_move_to_board",
+    // Moving also transfers the cards. Same-board replay is unspecified.
+    annotations: trelloAnnotations.nonIdempotentDestructive,
     description:
       "Move an existing list and its cards to another board, changing who can access them. Use list_update to reorder within the current board.",
     inputSchema: ListIdInput.extend({
@@ -119,6 +127,7 @@ export const listTools = [
   }),
   defineTool({
     name: "list_actions",
+    annotations: trelloAnnotations.readOnly,
     description:
       "Use when auditing recent activity or comments for a list; use filter, limit, page, since, before, and fields to keep large histories bounded.",
     inputSchema: ListActionsInput,
