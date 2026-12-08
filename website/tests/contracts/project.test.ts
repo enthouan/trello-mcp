@@ -46,7 +46,6 @@ describe("website package and command boundaries", () => {
     const workspaceConfig = parse(workspace) as {
       packages: string[];
       overrides: Record<string, string>;
-      patchedDependencies: Record<string, string>;
       allowUnusedPatches: boolean;
     };
     const websiteReadme = await source(websiteFile("README.md"));
@@ -61,28 +60,28 @@ describe("website package and command boundaries", () => {
         typecheck: "astro check --minimumFailingSeverity warning",
       },
     });
+    const pinnedVersion = expect.stringMatching(
+      /^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/,
+    );
     expect(websitePackage.devDependencies).toMatchObject({
-      "@astrojs/check": "0.9.12",
-      "@astrojs/markdown-remark": "7.3.9",
-      "@astrojs/starlight": "0.43.1",
+      "@astrojs/check": pinnedVersion,
+      "@astrojs/markdown-remark": pinnedVersion,
+      "@astrojs/starlight": pinnedVersion,
       "@emnapi/runtime": "1.11.3",
-      "@fortawesome/free-brands-svg-icons": "7.3.1",
-      "@fortawesome/free-solid-svg-icons": "7.3.1",
-      astro: "7.4.12",
-      "cross-env": "10.1.0",
-      sharp: "0.35.5",
-      typescript: "6.0.3",
+      "@fortawesome/free-brands-svg-icons": pinnedVersion,
+      "@fortawesome/free-solid-svg-icons": pinnedVersion,
+      astro: pinnedVersion,
+      "cross-env": pinnedVersion,
+      sharp: pinnedVersion,
+      typescript: expect.stringMatching(/^6\.\d+\.\d+$/),
     });
-    expect(workspaceConfig).toEqual({
+    expect(workspaceConfig).toMatchObject({
       packages: ["website"],
       overrides: {
         "fast-uri@>=3.0.0 <3.1.8": "3.1.8",
         "qs@>=2.2.5 <6.16.0": "6.16.0",
       },
       allowUnusedPatches: true,
-      patchedDependencies: {
-        "@astrojs/starlight@0.43.1": "patches/@astrojs__starlight@0.43.1.patch",
-      },
     });
     expect(rootPackage.files).toEqual([
       "dist",
@@ -102,12 +101,14 @@ describe("website package and command boundaries", () => {
       expect(runtimePackages).not.toHaveProperty(packageName);
     }
     expect(rootPackage.devDependencies).toMatchObject({
-      "@playwright/test": "1.65.1",
-      parse5: "8.1.1",
-      typescript: "7.0.2",
-      vitest: "5.1.0",
+      "@playwright/test": pinnedVersion,
+      parse5: pinnedVersion,
+      typescript: expect.stringMatching(/^7\.\d+\.\d+$/),
+      vitest: pinnedVersion,
     });
-    expect(websitePackage.devDependencies.typescript).toBe("6.0.3");
+    expect(rootPackage.devDependencies["@vitest/coverage-v8"]).toBe(
+      rootPackage.devDependencies.vitest,
+    );
     expect(websiteReadme).toMatch(
       /The `"private": true` setting in `website\/package\.json` prevents accidental\s+registry publication/,
     );

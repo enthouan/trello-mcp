@@ -32,6 +32,9 @@ updates:
           - "@vitest/*"
       development-minor-patch:
         dependency-type: "development"
+        exclude-patterns:
+          - "vitest"
+          - "@vitest/*"
         update-types:
           - "minor"
           - "patch"
