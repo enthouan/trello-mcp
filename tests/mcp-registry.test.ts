@@ -1281,7 +1281,13 @@ describe("release workflow safety", () => {
     expect(publish.env).toEqual({
       IMAGE: `ghcr.io/${expression("github.repository")}`,
       IMAGE_DIGEST: expression("steps.build.outputs.digest"),
+      GHCR_READ_TOKEN: expression("secrets.GITHUB_TOKEN"),
     });
+    expect(meta.with.annotations).toContain(
+      expression(
+        "github.ref == 'refs/heads/main' && format('io.github.actions.run.number={0}', github.run_number) || ''",
+      ),
+    );
     const tmp = await mkdtemp(join(tmpdir(), "trello-main-alias-"));
     const git = (...args: string[]) =>
       execFileSync(
@@ -1307,7 +1313,7 @@ describe("release workflow safety", () => {
     const digest = `sha256:${createHash("sha256").update(index).digest("hex")}`;
     const log = join(tmp, "calls");
     const output = join(tmp, "output");
-    const run = (sha: string, content = index) =>
+    const run = (sha: string, content = index, order = "promote") =>
       execFileSync("bash", ["-c", publish.run], {
         cwd: tmp,
         encoding: "utf8",
@@ -1319,6 +1325,7 @@ describe("release workflow safety", () => {
           IMAGE: imageName,
           IMAGE_DIGEST: digest,
           INDEX: content,
+          ORDER: order,
           LOG: log,
         },
       });
@@ -1344,7 +1351,16 @@ esac
         { mode: 0o700 },
       );
       await writeFile(output, "");
+      await writeFile(
+        join(tmp, "node"),
+        `#!/bin/sh
+[ "$*" = "--import tsx scripts/ghcr-main-order.ts" ] || exit 1
+echo "$ORDER"
+`,
+        { mode: 0o700 },
+      );
       expect(run(initial)).toContain("Skipped GHCR latest");
+      expect(run(current, index, "superseded")).toContain("newer workflow run");
       expect(await readFile(output, "utf8")).toBe("");
       expect(await readFile(log, "utf8")).toBe("");
       run(current);

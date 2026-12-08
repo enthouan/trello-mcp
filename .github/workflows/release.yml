@@ -115,6 +115,7 @@ jobs:
             io.modelcontextprotocol.server.name=io.github.enthouan/trello-mcp
             io.github.actions.run.url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           annotations: |
+            ${{ github.ref == 'refs/heads/main' && format('io.github.actions.run.number={0}', github.run_number) || '' }}
             org.opencontainers.image.description=Self-hostable MCP server for Trello, built for LLM clients and local workflows.
             io.modelcontextprotocol.server.name=io.github.enthouan/trello-mcp
             io.github.actions.run.url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -142,14 +143,27 @@ jobs:
         env:
           IMAGE: ghcr.io/${{ github.repository }}
           IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          GHCR_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          remote=$(git ls-remote --exit-code origin refs/heads/main)
-          if [[ "$remote" != "$GITHUB_SHA"$'\t'refs/heads/main ]]; then
-            echo "Skipped GHCR latest because main advanced during or before this build."
+          require_current_main() {
+            local remote
+            remote=$(env -u GHCR_READ_TOKEN git ls-remote --exit-code origin refs/heads/main)
+            if [[ "$remote" != "$GITHUB_SHA"$'\t'refs/heads/main ]]; then
+              echo "Skipped GHCR latest because main advanced during or before this build."
+              exit 0
+            fi
+          }
+          require_current_main
+          order=$(node --import tsx scripts/ghcr-main-order.ts)
+          unset GHCR_READ_TOKEN
+          if [[ "$order" == superseded ]]; then
+            echo "Skipped GHCR latest because a newer workflow run already published this commit."
             exit 0
           fi
+          [[ "$order" == promote ]]
+          require_current_main
           docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$IMAGE_DIGEST"
           checksum=$(docker buildx imagetools inspect --raw "$IMAGE:latest" | shasum -a 256)
           if [[ "sha256:${checksum%% *}" != "$IMAGE_DIGEST" ]]; then
