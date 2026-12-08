@@ -134,6 +134,6 @@ live Registry entry matches the manifest, and the GitHub Release exists.
 
 Report Docker Hub separately. After a stable release tag passes the GHCR image
 checks, the `publish` job pushes that digest to Docker Hub under the exact
-version and advances `latest` if eligible. Manual runs on `main` can preview
-the destination. For a failed tag run or an emergency historical backfill,
+version. The `Release` workflow publishes `latest` on both registries from
+`main`. Manual runs of `dockerhub.yml` on `main` preview exact version tags. For a failed tag run or an emergency historical backfill,
 follow the [Docker Hub publishing runbook](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md).

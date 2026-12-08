@@ -308,22 +308,20 @@ evidence in the tracking issue before closing it.
 ## Docker Hub publication and recovery
 
 The approved release PR authorizes the subsequent genuine stable tag push and
-automatic publication to Docker Hub. The protected environment accepts only the tag
-pattern `v*.*.*` and has no required reviewer. After GHCR verification, the
-writer copies the exact release and promotes `latest` when that release owns it.
+automatic publication of its verified GHCR digest to the exact Docker Hub version.
+The protected `dockerhub` environment accepts the tag pattern `v*.*.*` and the
+`main` branch. Published builds of `main` update `latest` on both registries.
 Report GHCR, the official Registry and Docker Hub individually. Create the
 GitHub Release once the primary gates pass.
 
 If Docker Hub publication fails, rerun the failed job in the original tag run
-when that run uses the current environment. Use the reviewed workflow on
-`main` for tags that used the former environment.
-For historical releases or a repair requiring current tooling, preview on
-reviewed `main` using the original stable tag, full revision and verified GHCR
-index digest. The normal environment policy denies `main` writers. Obtain
-owner authorization for an emergency publication and follow the
-[temporary environment procedure](../../../docs/dockerhub.md#emergency-manual-publication)
-in order. Hold new stable tag pushes until tag-only access is restored. Record
-exact and alias read-back, both platform digests, native discovery, health and
+when that run uses the current exact-version-only workflow. For a historical
+release, a tag that used the former stable `latest` policy, or a repair requiring
+current tooling, preview on reviewed `main` using the original stable tag,
+full revision and verified GHCR index digest. Obtain owner authorization
+and follow the [emergency recovery procedure](../../../docs/dockerhub.md#emergency-manual-publication)
+before enabling a manual exact version write. Record the verified exact tag
+and index, both platform digests, native discovery, health and
 exact-tag reuse. Credential provisioning and overview publication require
 their own owner authorization.
 

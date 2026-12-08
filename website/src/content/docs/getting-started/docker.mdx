@@ -65,9 +65,10 @@ Compose uses `ghcr.io/enthouan/trello-mcp`. The table lists GHCR tags.
 | `latest` | Follows the current `main` branch build and can change whenever `main` publishes. |
 | `sha-<commit>` | Pins the image produced for one exact commit. |
 
-You can also pull stable releases from [Docker Hub](https://hub.docker.com/r/enthouan/trello-mcp)
-using `docker.io/enthouan/trello-mcp:X.Y.Z`. An exact version published to both registries
-has the same image digest. Docker Hub's `latest` follows the newest eligible stable release.
+Docker Hub and GHCR both publish `latest` from `main`. After publication,
+`docker.io/enthouan/trello-mcp:latest` and `ghcr.io/enthouan/trello-mcp:latest`
+resolve to the same multi-platform image digest. Pin an exact `X.Y.Z` tag on
+either registry to stay on a stable release. [Docker Hub tags](https://hub.docker.com/r/enthouan/trello-mcp/tags)
 See the [Docker Hub publishing runbook](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md) for verification.
 
 ## Change host exposure deliberately

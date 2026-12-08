@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
-  imageIdentity,
   imageVerificationInput,
   ownershipLabel,
   repository,
@@ -11,6 +10,9 @@ import {
 } from "./mcp-registry.js";
 
 export type ReleaseImageIdentity = z.infer<typeof imageVerificationInput>;
+const publishedImage = imageVerificationInput.extend({
+  version: z.union([imageVerificationInput.shape.version, z.literal("latest")]),
+});
 const indexType = "application/vnd.oci.image.index.v1+json";
 const manifestType = "application/vnd.oci.image.manifest.v1+json";
 const endpoints = {
@@ -281,25 +283,14 @@ export class PublicRegistry {
   }
 
   // The shared semantic verifier follows manifests, runtime configs and statements.
-  // Resolve those references by descriptor; also stream everything else in complete mode.
-  private graphReader(
-    entries: z.infer<typeof indexSchema>["manifests"],
-    complete: boolean,
-  ) {
+  // Resolve those references by descriptor and stream the remaining layers as well.
+  private graphReader(entries: z.infer<typeof indexSchema>["manifests"]) {
     const blobs = new Map<string, Descriptor>();
     return async (path: string, digest?: string) => {
       if (path === `blobs/${digest}` && digest) {
         const desc = blobs.get(digest);
         if (!desc) throw new Error("Unreferenced image blob.");
-        const blob = await this.read("blobs", digest, true, desc.size);
-        // Alias identity reads only runtime configs; also require the Trello owner.
-        if (!complete)
-          z.object({
-            config: z.object({
-              Labels: z.object({ [ownershipLabel]: z.literal(serverName) }),
-            }),
-          }).parse(blob.body);
-        return blob;
+        return this.read("blobs", digest, true, desc.size);
       }
       const entry = entries.find((e) => e.digest === digest);
       if (!entry || path !== `manifests/${entry.digest}`)
@@ -332,41 +323,24 @@ export class PublicRegistry {
           throw new Error("Conflicting descriptor sizes.");
         blobs.set(desc.digest, desc);
       }
-      if (complete) {
-        if (attestation)
-          await this.read("blobs", config.digest, true, config.size);
-        for (const layer of layers) {
-          if (
-            !attestation ||
-            layer.mediaType !== "application/vnd.in-toto+json"
-          ) {
-            await this.read("blobs", layer.digest, false, layer.size);
-          }
-        }
+      if (attestation)
+        await this.read("blobs", config.digest, true, config.size);
+      for (const layer of layers) {
+        if (!attestation || layer.mediaType !== "application/vnd.in-toto+json")
+          await this.read("blobs", layer.digest, false, layer.size);
       }
       return manifest;
     };
   }
 
-  async identity(digest: string): Promise<ReleaseImageIdentity> {
-    imageVerificationInput.shape.digest.parse(digest);
-    const index = await this.index(digest);
-    const labels = await imageIdentity(
-      index.body,
-      this.graphReader(index.descriptors, false),
-    ).catch(reportReadError);
-    return imageVerificationInput.parse({ digest, ...labels });
-  }
-
   async verify(expected: ReleaseImageIdentity) {
-    const { digest, version, revision } =
-      imageVerificationInput.parse(expected);
+    const { digest, version, revision } = publishedImage.parse(expected);
     const index = await this.index(digest);
     return verifyImageGraph(
       version,
       revision,
       index,
-      this.graphReader(index.descriptors, true),
+      this.graphReader(index.descriptors),
     ).catch(reportReadError);
   }
 }

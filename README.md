@@ -166,9 +166,10 @@ publisher. The table lists GHCR tags.
 | `X.Y.Z` | Identifies an exact release, preserved by project policy. Pin its verified digest for immutable bytes. |
 | `sha-<commit>` | Identifies a commit build; a stable release can repair this alias to its verified release digest. |
 
-Stable releases are also available on [Docker Hub](https://hub.docker.com/r/enthouan/trello-mcp)
-as `docker.io/enthouan/trello-mcp:X.Y.Z`. An exact version published to both registries
-has the same image digest. Docker Hub's `latest` follows the newest eligible stable release.
+Docker Hub and GHCR both publish `latest` from `main`. After publication,
+`docker.io/enthouan/trello-mcp:latest` and `ghcr.io/enthouan/trello-mcp:latest`
+resolve to the same multi-platform image digest. Pin an exact `X.Y.Z` tag on
+either registry to stay on a stable release. [Docker Hub tags](https://hub.docker.com/r/enthouan/trello-mcp/tags)
 
 You can also run the published image directly with the same private `.env` file. Set the container bind explicitly for port forwarding.
 

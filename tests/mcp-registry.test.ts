@@ -1281,7 +1281,13 @@ describe("release workflow safety", () => {
     expect(publish.env).toEqual({
       IMAGE: `ghcr.io/${expression("github.repository")}`,
       IMAGE_DIGEST: expression("steps.build.outputs.digest"),
+      GHCR_READ_TOKEN: expression("secrets.GITHUB_TOKEN"),
     });
+    expect(meta.with.annotations).toContain(
+      expression(
+        "github.ref == 'refs/heads/main' && format('io.github.actions.run.number={0}', github.run_number) || ''",
+      ),
+    );
     const tmp = await mkdtemp(join(tmpdir(), "trello-main-alias-"));
     const git = (...args: string[]) =>
       execFileSync(
@@ -1306,7 +1312,8 @@ describe("release workflow safety", () => {
     const index = '{"schemaVersion":2,"manifests":[]}';
     const digest = `sha256:${createHash("sha256").update(index).digest("hex")}`;
     const log = join(tmp, "calls");
-    const run = (sha: string, content = index) =>
+    const output = join(tmp, "output");
+    const run = (sha: string, content = index, order = "promote") =>
       execFileSync("bash", ["-c", publish.run], {
         cwd: tmp,
         encoding: "utf8",
@@ -1314,9 +1321,11 @@ describe("release workflow safety", () => {
         env: {
           PATH: `${tmp}:${process.env.PATH}`,
           GITHUB_SHA: sha,
+          GITHUB_OUTPUT: output,
           IMAGE: imageName,
           IMAGE_DIGEST: digest,
           INDEX: content,
+          ORDER: order,
           LOG: log,
         },
       });
@@ -1341,9 +1350,21 @@ esac
 `,
         { mode: 0o700 },
       );
+      await writeFile(output, "");
+      await writeFile(
+        join(tmp, "node"),
+        `#!/bin/sh
+[ "$*" = "--import tsx scripts/ghcr-main-order.ts" ] || exit 1
+echo "$ORDER"
+`,
+        { mode: 0o700 },
+      );
       expect(run(initial)).toContain("Skipped GHCR latest");
+      expect(run(current, index, "superseded")).toContain("newer workflow run");
+      expect(await readFile(output, "utf8")).toBe("");
       expect(await readFile(log, "utf8")).toBe("");
       run(current);
+      expect(await readFile(output, "utf8")).toBe(`digest=${digest}\n`);
       expect((await readFile(log, "utf8")).trim().split("\n")).toEqual([
         `buildx imagetools create --tag ${imageName}:latest ${imageName}@${digest}`,
         `buildx imagetools inspect --raw ${imageName}:latest`,
@@ -1354,6 +1375,38 @@ esac
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("hands only a promoted main digest to the Hub writer under the GHCR writer lock", async () => {
+    const release = parse(await read(".github/workflows/release.yml")).jobs;
+    const hub = parse(await read(".github/workflows/dockerhub.yml"));
+    const caller = release.dockerhub;
+    expect(release.image.outputs["main-digest"]).toBe(
+      expression("steps.main-latest.outputs.digest"),
+    );
+    expect(caller.if).toContain(
+      "github.ref == 'refs/heads/main' && needs.image.outputs.main-digest != ''",
+    );
+    expect(caller.with["main-latest"]).toBe(
+      expression("github.ref == 'refs/heads/main'"),
+    );
+    expect(hub.on.workflow_dispatch.inputs["main-latest"]).toBeUndefined();
+    expect(hub.jobs.preview.if).toContain("!inputs.main-latest");
+    const writer = hub.jobs.latest;
+    expect(writer.concurrency).toEqual(release.image.concurrency);
+    expect(writer.environment).toBe("dockerhub");
+    expect(writer.if).toContain(
+      "inputs.main-latest && github.repository == 'enthouan/trello-mcp'",
+    );
+    expect(writer.if).toContain("github.ref == 'refs/heads/main'");
+    expect(writer.steps).toContainEqual(
+      expect.objectContaining({
+        run: "node --import tsx scripts/dockerhub-main.ts",
+        env: expect.objectContaining({
+          DOCKERHUB_TOKEN: expression("secrets.DOCKERHUB_TOKEN"),
+        }),
+      }),
+    );
   });
 
   it("runs the actual read-only policy against fresh main, older main, and an unmerged commit", async () => {

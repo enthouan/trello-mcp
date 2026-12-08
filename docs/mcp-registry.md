@@ -365,13 +365,14 @@ owns, even when an older release's Registry publication remains outstanding.
 
 The stable release also [publishes to Docker Hub](dockerhub.md) using the
 revision and digest verified by the GHCR image job. Docker Hub publication uses
-a separate queue and a tag-only environment with no required reviewer.
+the protected `dockerhub` environment. A stable release publishes the exact
+version there. The `latest` tag follows published `main` builds on both registries.
 Record the GHCR, official Registry and Docker Hub results individually.
 Complete the primary release once its existing gates pass. For tags that use
-the current environment, retry the failed Docker Hub job in its original run
-(`docker-hub / preview` or `docker-hub / publish`). Reviewed `main` supports
-manual previews. Historical backfills and repairs requiring newer
-tooling follow the [emergency manual publication procedure](dockerhub.md#emergency-manual-publication).
+the current exact-version-only workflow, retry the failed Docker Hub job in its original run
+(`dockerhub / preview` or `dockerhub / publish`). Reviewed `main` supports
+manual previews. Historical backfills, tags that used the former stable
+`latest` policy, and repairs requiring newer tooling follow the [emergency manual publication procedure](dockerhub.md#emergency-manual-publication).
 
 The ancestry gate verifies release lineage for this workflow. Registry OIDC
 authorizes the owner's namespace, so repository write access must remain
