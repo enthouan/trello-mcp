@@ -841,21 +841,31 @@ describe("remote annotated release tags", () => {
 });
 
 describe("release image alias recovery", () => {
+  // Keep older and newer patches in the same minor line even when the package version changes.
+  const version = "1.0.5";
+  const releaseManifest: typeof manifest = {
+    ...manifest,
+    version,
+    packages: [
+      { ...manifest.packages[0], identifier: `${imageName}:${version}` },
+    ],
+  };
+
   const setup = () => {
-    const fixture = imageFixture();
+    const fixture = imageFixture({ version });
     const publishAlias = vi.fn(async (tag: string, digest: string) => {
       const body = fixture.objects.get(`manifests/${digest}`);
       if (!body) throw new Error("Unknown source digest");
       fixture.objects.set(`manifests/${tag}`, body);
     });
-    const releaseTags = new Map([[`v${manifest.version}`, revision]]);
+    const releaseTags = new Map([[`v${version}`, revision]]);
     const options = {
       releaseTags: vi.fn(async () => releaseTags),
       publishAlias,
     };
     const repair = () =>
       repairImageTags(
-        manifest,
+        releaseManifest,
         revision,
         fixture.digest,
         options,
@@ -863,8 +873,7 @@ describe("release image alias recovery", () => {
       );
     const addAlias = (tag: string, other: ReturnType<typeof imageFixture>) => {
       for (const [key, value] of other.objects) {
-        if (key !== `manifests/${manifest.version}`)
-          fixture.objects.set(key, value);
+        if (key !== `manifests/${version}`) fixture.objects.set(key, value);
       }
       fixture.objects.set(
         `manifests/${tag}`,
@@ -876,15 +885,13 @@ describe("release image alias recovery", () => {
 
   it("repairs missing aliases from the existing index and is a verified no-op on rerun", async () => {
     const context = setup();
-    const exact = context.fixture.objects.get(`manifests/${manifest.version}`);
+    const exact = context.fixture.objects.get(`manifests/${version}`);
     await context.repair();
     expect(context.publishAlias.mock.calls).toEqual([
       [`sha-${revision}`, context.fixture.digest],
       ["1.0", context.fixture.digest],
     ]);
-    expect(context.fixture.objects.get(`manifests/${manifest.version}`)).toBe(
-      exact,
-    );
+    expect(context.fixture.objects.get(`manifests/${version}`)).toBe(exact);
     context.publishAlias.mockClear();
     await context.repair();
     expect(context.publishAlias).not.toHaveBeenCalled();
@@ -963,7 +970,7 @@ describe("release image alias recovery", () => {
 
   it("fails before remote tag lookup or alias writes when the exact artifact is missing", async () => {
     const context = setup();
-    context.fixture.objects.delete(`manifests/${manifest.version}`);
+    context.fixture.objects.delete(`manifests/${version}`);
     await expect(context.repair()).rejects.toThrow("verified exact");
     expect(context.options.releaseTags).not.toHaveBeenCalled();
     expect(context.publishAlias).not.toHaveBeenCalled();
@@ -975,7 +982,7 @@ describe("release image alias recovery", () => {
       const context = setup();
       context.releaseTags.clear();
       if (remoteRevision)
-        context.releaseTags.set(`v${manifest.version}`, remoteRevision);
+        context.releaseTags.set(`v${version}`, remoteRevision);
       await expect(context.repair()).rejects.toThrow(
         "remote annotated release tag",
       );
