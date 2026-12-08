@@ -217,7 +217,7 @@ jobs:
         # Publisher v1.8.1 uses this path and does not honor XDG_CONFIG_HOME.
         run: rm -f "$HOME/.config/mcp-publisher/token.json"
 
-  docker-hub:
+  dockerhub:
     needs: image
     if: >-
       github.repository == 'enthouan/trello-mcp' &&

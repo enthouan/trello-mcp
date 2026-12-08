@@ -370,7 +370,7 @@ version there. The `latest` tag follows published `main` builds on both registri
 Record the GHCR, official Registry and Docker Hub results individually.
 Complete the primary release once its existing gates pass. For tags that use
 the current exact-version-only workflow, retry the failed Docker Hub job in its original run
-(`docker-hub / preview` or `docker-hub / publish`). Reviewed `main` supports
+(`dockerhub / preview` or `dockerhub / publish`). Reviewed `main` supports
 manual previews. Historical backfills, tags that used the former stable
 `latest` policy, and repairs requiring newer tooling follow the [emergency manual publication procedure](dockerhub.md#emergency-manual-publication).
 

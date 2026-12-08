@@ -73,7 +73,7 @@ For exact version tags, stable release and authorized recovery writers share a s
 
 ## Preview and recover a release
 
-For a tag that uses the current exact-version-only workflow, rerun the failed Docker Hub job in its original `Release` run (`docker-hub / preview` or `docker-hub / publish`). A retry reuses the verified immutable GHCR source. For tags that predate this policy or need a fix from a newer workflow revision, follow the manual recovery procedure.
+For a tag that uses the current exact-version-only workflow, rerun the failed Docker Hub job in its original `Release` run (`dockerhub / preview` or `dockerhub / publish`). A retry reuses the verified immutable GHCR source. For tags that predate this policy or need a fix from a newer workflow revision, follow the manual recovery procedure.
 
 Use **dockerhub** on reviewed `main` for a read-only preview. Obtain the full source commit and index digest from the original successful image job, including its source discovery and alias results. Confirm the tag still peels to that commit. Verify the original GHCR evidence independently. For example, use the following commands after setting the three variables to the reviewed values.
 

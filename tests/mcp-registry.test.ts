@@ -1380,7 +1380,7 @@ echo "$ORDER"
   it("hands only a promoted main digest to the Hub writer under the GHCR writer lock", async () => {
     const release = parse(await read(".github/workflows/release.yml")).jobs;
     const hub = parse(await read(".github/workflows/dockerhub.yml"));
-    const caller = release["docker-hub"];
+    const caller = release.dockerhub;
     expect(release.image.outputs["main-digest"]).toBe(
       expression("steps.main-latest.outputs.digest"),
     );

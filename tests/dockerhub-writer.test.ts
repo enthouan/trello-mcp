@@ -168,7 +168,7 @@ describe("Docker Hub workflow integration", () => {
   const dockerhub = workflow("dockerhub.yml");
   const { preview, publish: writer } = dockerhub.jobs;
   it("passes verified image outputs to the independent Docker Hub workflow", () => {
-    expect(release.jobs["docker-hub"]).toMatchObject({
+    expect(release.jobs.dockerhub).toMatchObject({
       needs: "image",
       permissions: { contents: "read" },
       uses: "./.github/workflows/dockerhub.yml",
@@ -186,8 +186,8 @@ describe("Docker Hub workflow integration", () => {
       "github.event_name == 'push'",
       "needs.image.outputs.stable == 'true'",
     ])
-      expect(release.jobs["docker-hub"].if).toContain(gate);
-    expect(release.jobs["docker-hub"].secrets).toEqual({
+      expect(release.jobs.dockerhub.if).toContain(gate);
+    expect(release.jobs.dockerhub.secrets).toEqual({
       DOCKERHUB_USERNAME: expression("secrets.DOCKERHUB_USERNAME"),
       DOCKERHUB_TOKEN: expression("secrets.DOCKERHUB_TOKEN"),
     });
