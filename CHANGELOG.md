@@ -2,23 +2,38 @@
 
 ## Unreleased
 
+## v1.1.0
+
 **Upgrade note.** Before upgrading a tokenless Compose installation, set
 `MCP_AUTH_TOKEN` on the server and configure each HTTP client to send the same
-bearer token. Use the updated Compose file or set `HOST=0.0.0.0` inside a
-custom container. For direct Node installations serving remote clients, set
-`HOST` to the intended interface. Add each trusted remote browser origin to
-`MCP_ALLOWED_ORIGINS`. [HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure)
+bearer token. Use the updated Compose files, which bind to `0.0.0.0` inside the
+container. For custom HTTP containers, set `HOST` to the intended interface
+(usually `0.0.0.0` inside the container). Direct HTTP launches default to
+`127.0.0.1`. Add each trusted remote browser origin to `MCP_ALLOWED_ORIGINS`.
+For a stable Compose deployment, pin `TRELLO_MCP_IMAGE_TAG=1.1.0` at upgrade.
+The `latest` tag tracks builds of `main`. [HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [Docker Compose](https://trello-mcp.com/getting-started/docker/)
 
 ### Added
 
-- Pull stable releases from `docker.io/enthouan/trello-mcp`. Exact version tags share the verified GHCR image digest. ([Docker Compose](https://trello-mcp.com/getting-started/docker/) · [#256](https://github.com/enthouan/trello-mcp/pull/256), [#258](https://github.com/enthouan/trello-mcp/pull/258))
-- Choose which tools clients can discover and call with `TRELLO_ENABLED_TOOLS` and `TRELLO_DISABLED_TOOLS`. ([Tool selection](https://trello-mcp.com/reference/configuration/#tool-selection) · [#263](https://github.com/enthouan/trello-mcp/pull/263))
+- Select tools by exact name at startup with `TRELLO_ENABLED_TOOLS` and `TRELLO_DISABLED_TOOLS`. ([Tool selection](https://trello-mcp.com/reference/configuration/#tool-selection) · [#263](https://github.com/enthouan/trello-mcp/pull/263))
+- Run with zero tools when the selection excludes the entire catalog. Clients can still initialize and list tools. ([Tool selection](https://trello-mcp.com/reference/configuration/#tool-selection) · [#266](https://github.com/enthouan/trello-mcp/pull/266))
+- Inspect the effective tool count and names in one structured `server_ready` record on startup. ([Read the startup catalog](https://trello-mcp.com/guides/operations/#read-the-startup-catalog) · [#267](https://github.com/enthouan/trello-mcp/pull/267))
+- Diagnose invalid startup settings with structured `configuration_error` records that provide stable fields and reason codes. ([Read startup configuration errors](https://trello-mcp.com/guides/operations/#read-startup-configuration-errors) · [#272](https://github.com/enthouan/trello-mcp/pull/272))
+- Pull stable releases from `docker.io/enthouan/trello-mcp` using exact version tags that mirror the verified GHCR image index. ([Docker Compose](https://trello-mcp.com/getting-started/docker/#install-and-distribution) · [#256](https://github.com/enthouan/trello-mcp/pull/256), [#258](https://github.com/enthouan/trello-mcp/pull/258))
 
 ### Changed
 
-- Docker Hub’s `latest` now follows `main` and matches the published GHCR `latest` digest. Pin an exact version on either registry to stay on a stable release. ([Docker Hub tag policy](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md))
-- Direct HTTP launches bind to loopback by default. Wider binds require a bearer token unless the operator explicitly enables unauthenticated exposure behind another access-control layer. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#261](https://github.com/enthouan/trello-mcp/pull/261))
-- HTTP requests carrying a browser origin must come from loopback or an origin listed in `MCP_ALLOWED_ORIGINS`. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#261](https://github.com/enthouan/trello-mcp/pull/261))
+- Each exposed tool advertises four explicit MCP behavior hints for read-only, destructive, idempotent, and external-system behavior. The generated tool catalog shows the corresponding operation and repeat-behavior labels. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [#270](https://github.com/enthouan/trello-mcp/pull/270))
+- The Docker Hub publisher mirrors the verified GHCR `latest` index after a `main` build is published. Stable tag runs publish only their exact version on Docker Hub. ([Docker Compose](https://trello-mcp.com/getting-started/docker/#install-and-distribution) · [#269](https://github.com/enthouan/trello-mcp/pull/269))
+
+### Fixed
+
+- Calls to excluded or unknown tools return the top-level JSON-RPC error `-32602` (`Tool not found`). ([Tool selection](https://trello-mcp.com/reference/configuration/#tool-selection) · [#266](https://github.com/enthouan/trello-mcp/pull/266))
+
+### Security
+
+- Direct HTTP launches bind to loopback by default. A non-loopback bind requires a bearer token unless the operator explicitly enables unauthenticated exposure behind another access-control layer. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#261](https://github.com/enthouan/trello-mcp/pull/261))
+- HTTP MCP requests carrying a browser origin must use a loopback origin or one listed in `MCP_ALLOWED_ORIGINS`. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#261](https://github.com/enthouan/trello-mcp/pull/261))
 
 ## v1.0.5
 
