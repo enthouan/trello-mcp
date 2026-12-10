@@ -185,21 +185,31 @@ describe("website package and command boundaries", () => {
     );
     const dockerignore = await source(repositoryFile(".dockerignore"));
 
+    const { jobs } = parse(workflow) as {
+      jobs: Record<"test" | "website", { steps: unknown[] }>;
+    };
+    for (const job of [jobs.test, jobs.website]) {
+      expect(job.steps).toContainEqual(
+        expect.objectContaining({
+          uses: expect.stringMatching(/^actions\/setup-node@[0-9a-f]{40}$/),
+          with: expect.objectContaining({
+            "node-version-file": ".nvmrc",
+            cache: "pnpm",
+          }),
+        }),
+      );
+    }
+    expect(jobs.website.steps).toContainEqual(
+      expect.objectContaining({
+        uses: expect.stringMatching(/^actions\/checkout@[0-9a-f]{40}$/),
+        with: expect.objectContaining({ "fetch-depth": 0 }),
+      }),
+    );
     expect(workflow).toContain("pnpm website:check");
-    expect(
-      workflow.match(
-        /actions\/setup-node@[0-9a-f]{40} # v7\.1\.0\n\s+with:\n\s+node-version-file: \.nvmrc\n\s+cache: pnpm/g,
-      ),
-    ).toHaveLength(2);
     expect(workflow).toContain(
       "pnpm exec playwright install --with-deps chromium webkit",
     );
     expect(workflow.match(/version: 10\.34\.1/g)).toHaveLength(2);
-    expect(
-      workflow.match(
-        /actions\/checkout@[0-9a-f]{40} # v7\.0\.1\n\s+with:\n\s+fetch-depth: 0/g,
-      ),
-    ).toHaveLength(1);
     expect(workflow).toMatch(
       /name: website-qa[\s\S]*website\/playwright-report\/[\s\S]*website\/test-results\/[\s\S]*retention-days: 14/,
     );
