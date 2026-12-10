@@ -15,7 +15,7 @@
     "@emnapi/runtime": "1.11.3",
     "@fortawesome/free-brands-svg-icons": "7.3.1",
     "@fortawesome/free-solid-svg-icons": "7.3.1",
-    "astro": "7.4.13",
+    "astro": "7.4.14",
     "cross-env": "10.1.0",
     "sharp": "0.35.6",
     "typescript": "6.0.3"
