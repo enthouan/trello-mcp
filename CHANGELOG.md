@@ -29,6 +29,7 @@ The `latest` tag tracks builds of `main`. [HTTP authentication and exposure](htt
 ### Fixed
 
 - Calls to excluded or unknown tools return the top-level JSON-RPC error `-32602` (`Tool not found`). ([Tool selection](https://trello-mcp.com/reference/configuration/#tool-selection) · [#266](https://github.com/enthouan/trello-mcp/pull/266))
+- Eligible Dependabot auto-merges now trigger image publication so `latest` can pick up those updates. ([Automate container updates](https://trello-mcp.com/guides/operations/#automate-container-updates) · [#277](https://github.com/enthouan/trello-mcp/pull/277))
 
 ### Security
 
