@@ -358,7 +358,9 @@ pending runs; further arrivals are canceled when the queue is full. Release jobs
 never intentionally replace an existing exact release image. A main build publishes
 its commit image first. Once the build finishes, the image job checks the current
 remote main head immediately before assigning the built digest to `latest` and
-reads the alias back. A superseded build keeps its commit tag. Stable
+reads the alias back. Dependabot squash merges dispatch the exact mainline SHA.
+See [Dependabot merge and publishing recovery](dockerhub.md#dependabot-merge-and-publishing-recovery)
+for the dispatch and Docker Hub retry commands. A superseded build keeps its commit tag. Stable
 release retries repair the commit alias and the minor alias when the release
 still owns that minor line. Retry the newer release to repair a minor alias it
 owns, even when an older release's Registry publication remains outstanding.

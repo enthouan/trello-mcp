@@ -14,6 +14,7 @@ const env = {
   GITHUB_ACTIONS: "true",
   GITHUB_REPOSITORY: "enthouan/trello-mcp",
   GITHUB_REF: main,
+  GITHUB_REF_PROTECTED: "true",
   GITHUB_EVENT_NAME: "push",
   GITHUB_WORKFLOW_REF: `enthouan/trello-mcp/.github/workflows/release.yml@${main}`,
   GITHUB_SHA: revision,
@@ -53,7 +54,11 @@ describe("publish main latest to Docker Hub", () => {
     "copies the promoted immutable digest on %s then verifies it publicly",
     async (event) => {
       const deps = setup();
-      const run = { ...env, GITHUB_EVENT_NAME: event };
+      const run = {
+        ...env,
+        GITHUB_EVENT_NAME: event,
+        RELEASE_DISPATCH_INPUTS: JSON.stringify({ push: "true" }),
+      };
       await expect(publishMainLatest(run, deps)).resolves.toContain(digest);
       expect(deps.copy).toHaveBeenCalledWith(
         digest,
@@ -79,11 +84,99 @@ describe("publish main latest to Docker Hub", () => {
       ]);
     },
   );
+  it.each(["false", undefined])(
+    "rejects push and targeted dispatch before accessing registries when GitHub reports ref protection %s",
+    async (protection) => {
+      for (const event of ["push", "workflow_dispatch"]) {
+        const deps = setup();
+        await expect(
+          publishMainLatest(
+            {
+              ...env,
+              GITHUB_REF_PROTECTED: protection,
+              GITHUB_EVENT_NAME: event,
+              RELEASE_DISPATCH_INPUTS: JSON.stringify({
+                push: "true",
+                target_sha: revision,
+              }),
+            },
+            deps,
+          ),
+        ).rejects.toThrow("protected main");
+        expect(deps.git).not.toHaveBeenCalled();
+        expect(deps.source.tagDigest).not.toHaveBeenCalled();
+        expect(deps.hub.tagDigest).not.toHaveBeenCalled();
+        expect(deps.copy).not.toHaveBeenCalled();
+      }
+    },
+  );
+  it("finishes a copy-only retry for the dispatched SHA after main advances", async () => {
+    const target = "d".repeat(40);
+    const run = {
+      ...env,
+      GITHUB_EVENT_NAME: "workflow_dispatch",
+      RELEASE_DISPATCH_INPUTS: JSON.stringify({
+        push: "true",
+        target_sha: target,
+      }),
+      RELEASE_COMMIT: target,
+    };
+    const deps = setup();
+    const identity = { version: "latest", revision: target, digest };
+    deps.copy.mockRejectedValueOnce(new Error("Hub unavailable"));
+    await expect(publishMainLatest(run, deps)).rejects.toThrow(
+      "Hub unavailable",
+    );
+    await expect(publishMainLatest(run, deps)).resolves.toContain(
+      "copied and verified",
+    );
+    await expect(publishMainLatest(run, deps)).resolves.toContain(
+      "already verified",
+    );
+
+    expect(deps.git).toHaveBeenCalledWith(["rev-parse", "HEAD"]);
+    expect(deps.git).toHaveBeenCalledWith([
+      "merge-base",
+      "--is-ancestor",
+      target,
+      "refs/remotes/origin/main",
+    ]);
+    expect(deps.copy).toHaveBeenCalledTimes(2);
+    expect(deps.source.verify).toHaveBeenCalledWith(identity);
+    expect(deps.hub.verify).toHaveBeenCalledWith(identity);
+
+    deps.source.tagDigest.mockResolvedValue(other);
+    await expect(publishMainLatest(run, deps)).resolves.toContain(
+      "another build",
+    );
+    expect(deps.copy).toHaveBeenCalledTimes(2);
+  });
   it.each([
     { GITHUB_ACTIONS: "false" },
     { GITHUB_REPOSITORY: "other/trello-mcp" },
     { GITHUB_REF: "refs/tags/v1.0.5" },
     { GITHUB_EVENT_NAME: "pull_request_target" },
+    {
+      GITHUB_EVENT_NAME: "workflow_dispatch",
+      RELEASE_DISPATCH_INPUTS: JSON.stringify({ push: "false" }),
+    },
+    // An eligible caller can only copy the image it explicitly selected.
+    {
+      GITHUB_EVENT_NAME: "workflow_dispatch",
+      RELEASE_DISPATCH_INPUTS: JSON.stringify({
+        push: "true",
+        target_sha: "e".repeat(40),
+      }),
+    },
+    // Even a valid targeted dispatch must run code from the caller checkout.
+    {
+      GITHUB_EVENT_NAME: "workflow_dispatch",
+      GITHUB_SHA: "e".repeat(40),
+      RELEASE_DISPATCH_INPUTS: JSON.stringify({
+        push: "true",
+        target_sha: revision,
+      }),
+    },
     {
       GITHUB_WORKFLOW_REF: `enthouan/trello-mcp/.github/workflows/dockerhub.yml@${main}`,
     },

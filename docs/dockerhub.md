@@ -6,7 +6,7 @@ For `latest` and published exact release tags (`X.Y.Z`), `docker.io/enthouan/tre
 | --- | --- | --- |
 | `X.Y.Z` | Immutable copy of the verified release index | Exact release |
 | `latest` | Published `main` build, copied by digest from GHCR | Published `main` build |
-| `X.Y`, `sha-<commit>` | Unpublished | Minor line and commit aliases |
+| `X.Y`, `sha-<commit>`, `main-sha-<commit>` | Unpublished | Minor line, commit alias, and main build when a stable release owns the commit alias |
 
 ## Enable the destination
 
@@ -42,9 +42,9 @@ For a rollback, drain or cancel pending publishers first. Before restoring the f
 
 ## Main builds and `latest`
 
-A push to protected `main` starts the `Release` workflow. A manual run of that workflow on `main` with `push=true` also publishes. Its default `push=false` validates the build without updating either registry.
+Ordinary pushes to `main` start `Release`. Both the GHCR and Docker Hub publishers require GitHub to report branch protection or a ruleset on `main` before writing a main image. For an eligible Dependabot merge made with `GITHUB_TOKEN`, the merge workflow explicitly dispatches `Release` on `main` with `push=true` and the full squash commit in `target_sha`. The dispatch ref selects the workflow implementation. The target selects the source for the image and must be on the first-parent history of upstream `main`. Manual dispatch defaults to a dry run with `push=false`. [GitHub workflow trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
 
-The GHCR image job promotes only a build of the current remote `main` commit. Multiple runs can build that same commit, so it also checks the `Release` run number before promoting. A retry keeps its original run number. If a higher-numbered run already published a digest for that commit, the older run skips promotion and emits no digest for Docker Hub. [GitHub Actions variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables)
+New main builds set the OCI version to `latest` on both the image index and the two platform images. Earlier main indexes can carry `sha-<commit>` as their version. Their digest and platform labels still identify the original build. The GHCR image job promotes only a build of the current remote `main` commit. Multiple runs can build that same commit, so it also checks the `Release` run number before promoting. A retry keeps its original run number. If a higher-numbered run already published a digest for that commit, the older run skips promotion and emits no digest for Docker Hub. [GitHub Actions variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#default-environment-variables)
 
 Once GHCR promotes the build to `latest` and verifies its digest, the Docker Hub publisher uses that exact GHCR index as its source. The Docker Hub job shares the `release-${{ github.repository }}` concurrency group with the GHCR image job through copy and read-back. Before writing, it confirms that the commit is still on protected `main` and GHCR `latest` still serves its digest. A newer merge can be building or have failed while GHCR continues to serve the earlier digest. The earlier run can still copy that digest. If GHCR has promoted a newer commit or another build of the same commit, the superseded run skips the write. The registries can briefly differ during the copy. After successful publication, an anonymous read of `docker.io/enthouan/trello-mcp:latest` must return the same index digest as `ghcr.io/enthouan/trello-mcp:latest`.
 
@@ -58,6 +58,70 @@ done
 ```
 
 To investigate a mismatch, find the `Release` run that promoted the digest currently served by GHCR `latest`. If its Docker Hub job failed, rerun that job. If GHCR has since promoted a different digest, follow the run that published it. Stable release runs and historical recovery write only their exact version tags.
+
+### Dependabot merge and publishing recovery
+
+The read-only policy accepts a single signed Dependabot head commit from this repository when every member of the update is classified as a patch or minor. Dependabot’s metadata action reads the first commit. A later human edit or a change to the eligibility workflow itself therefore needs maintainer review. The coordinator starts on workflow completions for `dependabot/**` head branches. From the trusted default branch, it verifies the PR author and repository, the policy result and the `check`, `docker` and `smoke` jobs for the exact PR head. Dependabot's smoke job runs offline. Each completion gives the workflow another opportunity to evaluate the PR, whichever check finishes last. The merge still requires a fresh branch and resolved conversations. Major and unclassified updates remain manual. [GitHub workflow completion events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+
+**If a CI retry succeeds and the PR stays open**, inspect the latest `Build and Test` attempt for the current PR head. The coordinator requires successful `check` and `docker` jobs together in that attempt’s API response. GitHub can include earlier successful jobs in a partial retry. If either result is missing, rerun **all jobs** in that PR’s latest `Build and Test` run. Its completion triggers a fresh check of the policy, CI and smoke results. [GitHub rerun behavior](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) · [Jobs for a run attempt](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
+
+Set `PR_HEAD_SHA` to the open PR’s full head SHA. Look up its latest CI run, then use the returned `databaseId` and `attempt` for the job lookup.
+
+```bash
+gh run list --repo enthouan/trello-mcp --workflow build-and-test.yml --event pull_request \
+  --commit "$PR_HEAD_SHA" --limit 1 --json databaseId,attempt,headSha,status,url
+gh api --paginate "repos/enthouan/trello-mcp/actions/runs/$BUILD_RUN_ID/attempts/$ATTEMPT/jobs" \
+  --jq '.jobs[] | select(.name == "check" or .name == "docker") | {name,head_sha,conclusion}'
+```
+
+If a required job is missing, run `gh run rerun "$BUILD_RUN_ID" --repo enthouan/trello-mcp` to retry the complete CI workflow.
+
+If the squash merge succeeded but dispatch failed, recover the **merged commit** from GitHub. Confirm the PR targeted this repository's protected `main` and inspect any existing Release runs before dispatching. Set `PR` to the merged PR number in an authenticated maintainer shell.
+
+```bash
+set -euo pipefail
+repo=enthouan/trello-mcp
+sha=$(gh pr view "$PR" --repo "$repo" --json state,baseRefName,mergeCommit \
+  --jq 'select(.state == "MERGED" and .baseRefName == "main") | .mergeCommit.oid')
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+gh workflow run release.yml --repo "$repo" --ref main -f push=true -f target_sha="$sha"
+```
+
+An older target can publish its own `sha-<commit>` image. If a verified stable release already owns that commit tag and the main build still needs an image, Release uses `main-sha-<commit>` for the main build. Only the current main tip can promote its build to GHCR `latest`. A repeated publication reuses a verified matching image. If GHCR already serves the target digest as `latest`, the image job also reads Docker Hub anonymously. A matching tag and complete verified graph on Docker Hub finish the run without a new deployment. A different digest or confirmed missing tag, manifest or blob sends the digest to the Docker Hub writer for rechecking and repair. An ambiguous read or invalid graph fails the image job. If GHCR promotion already succeeded and only Docker Hub failed, identify the Release that owns the current GHCR digest. Set `RUN_ID` to that run and `DOCKERHUB_JOB_ID` to the failed job ID returned by the first command.
+
+```bash
+gh run view "$RUN_ID" --repo enthouan/trello-mcp --json jobs \
+  --jq '.jobs[] | select(.name == "dockerhub / latest") | {databaseId, conclusion, url}'
+gh run rerun --repo enthouan/trello-mcp --job "$DOCKERHUB_JOB_ID"
+```
+
+### Validate the first hosted bot publication
+
+Hosted evidence for this change is pending. After rollout, observe one real eligible bot merge. Record the PR and head SHA, merge workflow run, squash SHA, dispatched Release run and publishing job URL. Check that the Release image job selected that squash SHA and record its verified digest. For an unobstructed check of `latest`, select a run whose digest still owns the alias. A newer publication can supersede an earlier verification sample.
+
+With `sha` set to the full squash SHA and `expected` set to the complete `sha256:…` index digest reported by the successful image job, use an empty Docker configuration for anonymous reads. Check the raw index bytes, revision annotation and both published platform manifests on each registry.
+
+```bash
+set -euo pipefail
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+export DOCKER_CONFIG="$scratch"
+for image in ghcr.io/enthouan/trello-mcp docker.io/enthouan/trello-mcp; do
+  docker buildx imagetools inspect --raw "$image:latest" > "$scratch/index"
+  actual="sha256:$(shasum -a 256 < "$scratch/index" | cut -d' ' -f1)"
+  test "$actual" = "$expected"
+  jq -e --arg sha "$sha" '.annotations["org.opencontainers.image.revision"] == $sha' "$scratch/index" >/dev/null
+  for arch in amd64 arm64; do
+    platform=$(jq -er --arg arch "$arch" \
+      '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)] | select(length == 1) | .[0].digest' "$scratch/index")
+    actual_platform=$(docker buildx imagetools inspect --raw "$image@$platform" | shasum -a 256 | cut -d' ' -f1)
+    test "sha256:$actual_platform" = "$platform"
+    printf '%s %s linux/%s %s\n' "$image" "$actual" "$arch" "$platform"
+  done
+done
+```
+
+For a newly built main image, confirm the index version on the verified digest with `docker buildx imagetools inspect --raw "ghcr.io/enthouan/trello-mcp@$expected" | jq -e '.annotations["org.opencontainers.image.version"] == "latest"'`. Record the four verification lines with the run links. The historical Release rerun restrictions in [cutover history](#cutover-history-and-rollback) still apply.
 
 ## Release and verification
 

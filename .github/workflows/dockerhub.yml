@@ -158,10 +158,13 @@ jobs:
   latest:
     if: >-
       inputs.main-latest && github.repository == 'enthouan/trello-mcp' &&
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
       github.workflow_ref == 'enthouan/trello-mcp/.github/workflows/release.yml@refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     environment: dockerhub
+    env:
+      # workflow_call preserves the original Release event and its dispatch inputs.
+      RELEASE_DISPATCH_INPUTS: ${{ toJSON(github.event.inputs) }}
     # Hold the same lock as the GHCR image job through Docker Hub read-back.
     concurrency:
       group: release-${{ github.repository }}
