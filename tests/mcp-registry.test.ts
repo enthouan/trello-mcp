@@ -1191,6 +1191,7 @@ describe("release workflow safety", () => {
     const workflow = parse(await read(".github/workflows/release.yml"));
     expect(workflow.on.pull_request).toBeUndefined();
     expect(workflow.on.push.tags).toEqual(["v*.*.*"]);
+    expect(workflow.on.workflow_dispatch.inputs.push.default).toBe(false);
     expect(workflow.permissions).toEqual({ contents: "read" });
     expect(workflow.concurrency).toBeUndefined();
     expect(workflow.jobs.image.concurrency).toEqual({
@@ -1203,6 +1204,11 @@ describe("release workflow safety", () => {
     const policy = workflow.jobs["release-policy"];
     expect(policy.permissions).toEqual({ contents: "read" });
     expect(image.needs).toBe("release-policy");
+    expect(image.if).toBe(
+      "(github.event_name == 'push' && github.ref_type == 'tag') || " +
+        "(github.ref == 'refs/heads/main' && " +
+        "(github.ref_protected || (github.event_name == 'workflow_dispatch' && !inputs.push)))",
+    );
     expect(registry.needs).toBe("image");
     expect(registry.if).toBe("needs.image.outputs.stable == 'true'");
     expect(registry.permissions).toEqual({
@@ -1234,14 +1240,31 @@ describe("release workflow safety", () => {
     expect(prepare).toBeLessThan(login);
     expect(login).toBeLessThan(build);
     expect(build).toBeLessThan(verify);
+    const lookup = image.steps.findIndex(
+      (step: { id?: string }) => step.id === "main-image",
+    );
+    expect(lookup).toBeGreaterThan(prepare);
+    expect(lookup).toBeLessThan(build);
     expect(image.steps[build].if).toBe(
-      "steps.release.outputs.existing != 'true'",
+      "steps.release.outputs.existing != 'true' && !steps.main-image.outputs.digest",
+    );
+    expect(image.env.BUILD_REVISION).toBe(
+      expression("needs.release-policy.outputs.revision"),
+    );
+    const source = image.steps.find(
+      (step: { with?: { path?: string } }) =>
+        step.with?.path === "image-source",
+    );
+    expect(source.with.ref).toBe(expression("env.BUILD_REVISION"));
+    expect(source.with["persist-credentials"]).toBe(false);
+    expect(image.steps[build].with.context).toBe(
+      expression("env.BUILD_REVISION == github.sha && '.' || 'image-source'"),
     );
     expect(image.steps[build].with).toMatchObject({
       sbom: true,
       provenance: "mode=max",
       tags: expression(
-        "steps.release.outputs.exact-tag || steps.meta.outputs.tags",
+        "steps.release.outputs.exact-tag || steps.main-image.outputs.build-tag || steps.meta.outputs.tags",
       ),
     });
     expect(image.steps.at(-1).run).toBe("pnpm registry:release repair-tags");
@@ -1271,7 +1294,25 @@ describe("release workflow safety", () => {
     const publish = steps.find(
       (step: { id?: string }) => step.id === "main-latest",
     );
-    expect(meta.with.tags).toContain("type=sha,format=long");
+    expect(meta.with.tags).toContain(
+      `type=raw,value=sha-${expression("env.BUILD_REVISION")}`,
+    );
+    expect(meta.env.DOCKER_METADATA_ANNOTATIONS_LEVELS).toBe("index");
+    expect(build.with.annotations).toBe(
+      expression("steps.meta.outputs.annotations"),
+    );
+    for (const fields of [meta.with.labels, meta.with.annotations]) {
+      expect(
+        fields.match(/^.*org\.opencontainers\.image\.version=.*$/gm),
+      ).toEqual([
+        expression(
+          "github.ref == 'refs/heads/main' && 'org.opencontainers.image.version=latest' || ''",
+        ),
+      ]);
+      expect(fields).toContain(
+        `org.opencontainers.image.revision=${expression("env.BUILD_REVISION")}`,
+      );
+    }
     expect(meta.with.tags).not.toContain("latest");
     expect(meta.with.flavor.trim()).toBe("latest=false");
     expect(steps.indexOf(publish)).toBeGreaterThan(steps.indexOf(build));
@@ -1280,7 +1321,10 @@ describe("release workflow safety", () => {
     );
     expect(publish.env).toEqual({
       IMAGE: `ghcr.io/${expression("github.repository")}`,
-      IMAGE_DIGEST: expression("steps.build.outputs.digest"),
+      IMAGE_DIGEST: expression(
+        "steps.main-image.outputs.digest || steps.build.outputs.digest",
+      ),
+      REUSED_DIGEST: expression("steps.main-image.outputs.digest"),
       GHCR_READ_TOKEN: expression("secrets.GITHUB_TOKEN"),
     });
     expect(meta.with.annotations).toContain(
@@ -1313,19 +1357,28 @@ describe("release workflow safety", () => {
     const digest = `sha256:${createHash("sha256").update(index).digest("hex")}`;
     const log = join(tmp, "calls");
     const output = join(tmp, "output");
-    const run = (sha: string, content = index, order = "promote") =>
+    let currentDispatchHead = "";
+    const run = (
+      sha: string,
+      content = index,
+      order = "promote",
+      hubStatus = "unexpected-call",
+    ) =>
       execFileSync("bash", ["-c", publish.run], {
         cwd: tmp,
         encoding: "utf8",
         stdio: "pipe",
         env: {
           PATH: `${tmp}:${process.env.PATH}`,
-          GITHUB_SHA: sha,
+          GITHUB_SHA: currentDispatchHead,
+          BUILD_REVISION: sha,
           GITHUB_OUTPUT: output,
+          GHCR_READ_TOKEN: "unit-test",
           IMAGE: imageName,
           IMAGE_DIGEST: digest,
           INDEX: content,
           ORDER: order,
+          HUB_STATUS: hubStatus,
           LOG: log,
         },
       });
@@ -1334,9 +1387,10 @@ describe("release workflow safety", () => {
       git("remote", "add", "origin", tmp);
       git("commit", "--allow-empty", "-m", "main build starts");
       const initial = git("rev-parse", "HEAD");
-      // Advance remote main during the build, before the post-build step executes.
+      // The dispatch can start on a later main commit than its requested image.
       git("commit", "--allow-empty", "-m", "main advances");
       const current = git("rev-parse", "HEAD");
+      currentDispatchHead = current;
       await writeFile(log, "");
       await writeFile(
         join(tmp, "docker"),
@@ -1354,8 +1408,14 @@ esac
       await writeFile(
         join(tmp, "node"),
         `#!/bin/sh
-[ "$*" = "--import tsx scripts/ghcr-main-order.ts" ] || exit 1
-echo "$ORDER"
+case "$*" in
+  "--import tsx scripts/ghcr-main-order.ts") echo "$ORDER" ;;
+  "--import tsx scripts/ghcr-main-order.ts dockerhub-status")
+    [ -z "$GHCR_READ_TOKEN" ] || exit 1
+    [ "$HUB_STATUS" != unexpected-call ] && [ "$HUB_STATUS" != read-error ] || exit 1
+    echo "$HUB_STATUS" ;;
+  *) exit 1 ;;
+esac
 `,
         { mode: 0o700 },
       );
@@ -1369,6 +1429,19 @@ echo "$ORDER"
         `buildx imagetools create --tag ${imageName}:latest ${imageName}@${digest}`,
         `buildx imagetools inspect --raw ${imageName}:latest`,
       ]);
+      await writeFile(log, "");
+      await writeFile(output, "");
+      run(current, index, "current", "complete");
+      expect((await readFile(log, "utf8")).trim()).toBe(
+        `buildx imagetools inspect --raw ${imageName}:latest`,
+      );
+      expect(await readFile(output, "utf8")).toBe("");
+      for (const status of ["read-error", "unknown"]) {
+        expect(() => run(current, index, "current", status)).toThrow();
+        expect(await readFile(output, "utf8")).toBe("");
+      }
+      run(current, index, "current", "needs-copy");
+      expect(await readFile(output, "utf8")).toBe(`digest=${digest}\n`);
       expect(() => run(current, "different index")).toThrow(
         /GHCR latest differs/,
       );
@@ -1474,6 +1547,75 @@ echo "$ORDER"
       expect(remoteTags.get("v9.8.0")).toBe(current);
       expect(remoteTags.get("v9.8.1")).toBe(older);
       expect(remoteTags.has("v9.8.3")).toBe(false);
+
+      const target = workflow.jobs["release-policy"].steps.find(
+        (step: { id?: string }) => step.id === "target",
+      );
+      const output = join(directory, "outputs");
+      const resolve = async (
+        requested: string,
+        overrides: NodeJS.ProcessEnv = {},
+      ) => {
+        await writeFile(output, "");
+        execFileSync("bash", ["-c", target.run], {
+          cwd: directory,
+          stdio: "pipe",
+          env: {
+            ...process.env,
+            GITHUB_OUTPUT: output,
+            GITHUB_SHA: current,
+            GITHUB_EVENT_NAME: "workflow_dispatch",
+            GITHUB_REF: "refs/heads/main",
+            GITHUB_REF_PROTECTED: "true",
+            GITHUB_REPOSITORY: repository,
+            PUBLISH: "true",
+            TARGET_SHA: requested,
+            ...overrides,
+          },
+        });
+        return (await readFile(output, "utf8")).trim();
+      };
+      expect(await resolve(older)).toBe(`revision=${older}`);
+      const push = { GITHUB_EVENT_NAME: "push", PUBLISH: "" };
+      expect(await resolve("", push)).toBe(`revision=${current}`);
+      expect(await resolve("")).toBe(`revision=${current}`);
+      for (const protection of ["false", undefined]) {
+        const unprotected = { GITHUB_REF_PROTECTED: protection };
+        for (const [requested, overrides] of [
+          ["", push],
+          ["", {}],
+          [older, {}],
+        ] as const) {
+          await expect(
+            resolve(requested, { ...overrides, ...unprotected }),
+          ).rejects.toThrow("Publishing from main requires branch protection");
+          expect(await readFile(output, "utf8")).toBe("");
+        }
+        expect(await resolve("", { ...unprotected, PUBLISH: "false" })).toBe(
+          `revision=${current}`,
+        );
+        expect(
+          await resolve("", {
+            ...unprotected,
+            ...push,
+            GITHUB_REF: "refs/tags/v9.8.0",
+          }),
+        ).toBe(`revision=${current}`);
+      }
+      await expect(resolve(unmerged)).rejects.toThrow();
+      git("merge", "--no-ff", "unmerged", "-m", "Merge side history");
+      // The side commit is reachable now, but was never the mainline revision.
+      await expect(resolve(unmerged)).rejects.toThrow();
+      await expect(resolve("main")).rejects.toThrow();
+      for (const overrides of [
+        { GITHUB_REF: "refs/tags/v1.0.0" },
+        { GITHUB_REF: "refs/heads/topic" },
+        { GITHUB_REPOSITORY: "fork/trello-mcp" },
+        { PUBLISH: "false" },
+        { GITHUB_EVENT_NAME: "push" },
+      ])
+        await expect(resolve(older, overrides)).rejects.toThrow();
+      expect(await readFile(output, "utf8")).toBe("");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

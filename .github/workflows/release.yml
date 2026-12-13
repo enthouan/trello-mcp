@@ -11,6 +11,10 @@ on:
         required: true
         default: false
         type: boolean
+      target_sha:
+        description: "Optional full mainline commit to publish with push=true."
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -19,6 +23,8 @@ jobs:
   release-policy:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      revision: ${{ steps.target.outputs.revision }}
     permissions:
       contents: read
     steps:
@@ -46,6 +52,40 @@ jobs:
             exit 1
           fi
 
+      - name: Resolve the release source
+        id: target
+        shell: bash
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+          PUBLISH: ${{ inputs.push }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/main && ( "$GITHUB_EVENT_NAME" == push || "$PUBLISH" == true ) &&
+                "${GITHUB_REF_PROTECTED:-}" != true ]]; then
+            echo "Publishing from main requires branch protection or an active ruleset." >&2
+            exit 1
+          fi
+          revision="$GITHUB_SHA"
+          if [[ -n "$TARGET_SHA" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || "$GITHUB_REF" != refs/heads/main ||
+                  "$GITHUB_REPOSITORY" != enthouan/trello-mcp || "$PUBLISH" != true ]]; then
+              echo "A target SHA requires a publishing dispatch on upstream main." >&2
+              exit 1
+            fi
+            if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "The target must be a full lowercase commit SHA." >&2
+              exit 1
+            fi
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            # Only commits actually landed on main may be selected (exclude side parents).
+            if ! git rev-list --first-parent refs/remotes/origin/main | grep -Fx -- "$TARGET_SHA" > /dev/null; then
+              echo "The target commit must belong to the first-parent history of upstream main." >&2
+              exit 1
+            fi
+            revision="$TARGET_SHA"
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
   image:
     concurrency:
       # Serialize shared minor/commit image tags across main and release-tag runs.
@@ -53,18 +93,23 @@ jobs:
       queue: max
       cancel-in-progress: false
     needs: release-policy
-    # Manual image builds are for main only. Recovery uses the original tag run.
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    # A retry of only this job can reuse a successful release-policy result.
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.ref == 'refs/heads/main' &&
+      (github.ref_protected || (github.event_name == 'workflow_dispatch' && !inputs.push)))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
       packages: write
+    env:
+      BUILD_REVISION: ${{ needs.release-policy.outputs.revision }}
     outputs:
       main-digest: ${{ steps.main-latest.outputs.digest }}
       stable: ${{ steps.release.outputs.stable }}
       digest: ${{ steps.verify.outputs.digest }}
-      revision: ${{ steps.verify.outputs.revision }}
+      revision: ${{ steps.verify.outputs.revision || needs.release-policy.outputs.revision }}
       tag-object: ${{ steps.verify.outputs.tag-object }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,6 +129,20 @@ jobs:
       - name: Validate release identity, Registry entry, and exact image
         id: release
         run: pnpm registry:release prepare
+      - name: Look for a verified main image under the publisher lock
+        id: main-image
+        if: github.repository == 'enthouan/trello-mcp' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.push)
+        env:
+          GHCR_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node --import tsx scripts/ghcr-main-order.ts prepare
+      - name: Check out the exact image source when dispatch has advanced
+        if: env.BUILD_REVISION != github.sha && !steps.main-image.outputs.digest
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BUILD_REVISION }}
+          path: image-source
+          fetch-depth: 0
+          persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
@@ -101,7 +160,7 @@ jobs:
           flavor: |
             latest=false
           tags: |
-            type=sha,format=long
+            type=raw,value=sha-${{ env.BUILD_REVISION }},priority=100
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           labels: |
@@ -110,11 +169,13 @@ jobs:
             org.opencontainers.image.description=Self-hostable MCP server for Trello, built for LLM clients and local workflows.
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ env.BUILD_REVISION }}
             org.opencontainers.image.licenses=MIT
             io.modelcontextprotocol.server.name=io.github.enthouan/trello-mcp
             io.github.actions.run.url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           annotations: |
+            ${{ github.ref == 'refs/heads/main' && 'org.opencontainers.image.version=latest' || '' }}
+            org.opencontainers.image.revision=${{ env.BUILD_REVISION }}
             ${{ github.ref == 'refs/heads/main' && format('io.github.actions.run.number={0}', github.run_number) || '' }}
             org.opencontainers.image.description=Self-hostable MCP server for Trello, built for LLM clients and local workflows.
             io.modelcontextprotocol.server.name=io.github.enthouan/trello-mcp
@@ -123,13 +184,13 @@ jobs:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
-        if: steps.release.outputs.existing != 'true'
+        if: steps.release.outputs.existing != 'true' && !steps.main-image.outputs.digest
         with:
-          context: .
+          context: ${{ env.BUILD_REVISION == github.sha && '.' || 'image-source' }}
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'workflow_dispatch' || inputs.push }}
           # Stable aliases are repaired only after the exact image is verified.
-          tags: ${{ steps.release.outputs.exact-tag || steps.meta.outputs.tags }}
+          tags: ${{ steps.release.outputs.exact-tag || steps.main-image.outputs.build-tag || steps.meta.outputs.tags }}
           sbom: true
           provenance: mode=max
           labels: ${{ steps.meta.outputs.labels }}
@@ -142,7 +203,8 @@ jobs:
         shell: bash
         env:
           IMAGE: ghcr.io/${{ github.repository }}
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ steps.main-image.outputs.digest || steps.build.outputs.digest }}
+          REUSED_DIGEST: ${{ steps.main-image.outputs.digest }}
           GHCR_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -150,7 +212,7 @@ jobs:
           require_current_main() {
             local remote
             remote=$(env -u GHCR_READ_TOKEN git ls-remote --exit-code origin refs/heads/main)
-            if [[ "$remote" != "$GITHUB_SHA"$'\t'refs/heads/main ]]; then
+            if [[ "$remote" != "$BUILD_REVISION"$'\t'refs/heads/main ]]; then
               echo "Skipped GHCR latest because main advanced during or before this build."
               exit 0
             fi
@@ -162,13 +224,27 @@ jobs:
             echo "Skipped GHCR latest because a newer workflow run already published this commit."
             exit 0
           fi
-          [[ "$order" == promote ]]
           require_current_main
-          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$IMAGE_DIGEST"
+          case "$order" in
+            promote) docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$IMAGE_DIGEST" ;;
+            current) echo "GHCR latest already holds the verified digest." ;;
+            *) exit 1 ;;
+          esac
           checksum=$(docker buildx imagetools inspect --raw "$IMAGE:latest" | shasum -a 256)
           if [[ "sha256:${checksum%% *}" != "$IMAGE_DIGEST" ]]; then
             echo "GHCR latest differs from the built main index." >&2
             exit 1
+          fi
+          if [[ "$order" == current ]]; then
+            hub=$(node --import tsx scripts/ghcr-main-order.ts dockerhub-status)
+            case "$hub" in
+              complete)
+                echo "Docker Hub latest already serves the verified image on both platforms."
+                exit 0
+                ;;
+              needs-copy) require_current_main ;;
+              *) exit 1 ;;
+            esac
           fi
           echo "digest=$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
       - name: Verify public image ownership, version, digest, and offline tool discovery
@@ -233,5 +309,5 @@ jobs:
       main-latest: ${{ github.ref == 'refs/heads/main' }}
       tag: ${{ github.ref_name }}
       tag-object: ${{ needs.image.outputs.tag-object }}
-      revision: ${{ needs.image.outputs.revision || github.sha }}
+      revision: ${{ needs.image.outputs.revision }}
       digest: ${{ needs.image.outputs.digest || needs.image.outputs.main-digest }}

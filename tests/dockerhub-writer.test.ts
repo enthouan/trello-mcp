@@ -174,7 +174,7 @@ describe("Docker Hub workflow integration", () => {
       uses: "./.github/workflows/dockerhub.yml",
       with: {
         tag: expression("github.ref_name"),
-        revision: expression("needs.image.outputs.revision || github.sha"),
+        revision: expression("needs.image.outputs.revision"),
         digest: expression(
           "needs.image.outputs.digest || needs.image.outputs.main-digest",
         ),
@@ -196,7 +196,9 @@ describe("Docker Hub workflow integration", () => {
       DOCKERHUB_TOKEN: { required: true },
     });
     expect(release.jobs.image.outputs.revision).toBe(
-      expression("steps.verify.outputs.revision"),
+      expression(
+        "steps.verify.outputs.revision || needs.release-policy.outputs.revision",
+      ),
     );
     expect(release.jobs.image.outputs["tag-object"]).toBe(
       expression("steps.verify.outputs.tag-object"),
@@ -206,6 +208,20 @@ describe("Docker Hub workflow integration", () => {
     expect(release.jobs.image.concurrency.group).not.toBe(
       writer.concurrency.group,
     );
+  });
+  it("pins Hub publisher code to its caller and reads the target from the original Release dispatch", () => {
+    const { latest } = dockerhub.jobs;
+    expect(latest.if).toContain(
+      "github.ref == 'refs/heads/main' && github.ref_protected &&",
+    );
+    expect(latest.steps[0].with.ref).toBe(expression("github.sha"));
+    expect(latest.env.RELEASE_DISPATCH_INPUTS).toBe(
+      expression("toJSON(github.event.inputs)"),
+    );
+    expect(dockerhub.on.workflow_dispatch.inputs.target_sha).toBeUndefined();
+    expect(
+      dockerhub.on.workflow_dispatch.inputs["main-latest"],
+    ).toBeUndefined();
   });
   it("keeps the stable preview secret-free and serializes exact-tag publication", () => {
     expect(Object.keys(dockerhub.on).sort()).toEqual([
