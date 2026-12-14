@@ -8,6 +8,8 @@ import lighthouse, { type Flags } from "lighthouse";
 import { throttling, userAgents } from "lighthouse/core/config/constants.js";
 import { REPOSITORY_API_URL } from "../src/data/repository.js";
 
+import { LIGHTHOUSE_ROUTES } from "../src/data/routes.js";
+
 const host = process.env.LIGHTHOUSE_HOST ?? "127.0.0.1";
 const port = Number.parseInt(process.env.LIGHTHOUSE_PORT ?? "4321", 10);
 const configuredBaseUrl = process.env.LIGHTHOUSE_BASE_URL;
@@ -16,12 +18,6 @@ const baseUrl = (configuredBaseUrl ?? `http://${host}:${port}`).replace(
   "",
 );
 const reportDirectory = resolve("website/artifacts/lighthouse");
-const routes = [
-  { name: "home", path: "/" },
-  { name: "getting-started", path: "/getting-started/" },
-  { name: "how-it-works", path: "/guides/how-it-works/" },
-  { name: "tools", path: "/reference/tools/" },
-] as const;
 const minimumScores = {
   accessibility: 1,
   "best-practices": 1,
@@ -160,7 +156,7 @@ async function main() {
       scores: Record<string, number | null>;
       url: string;
     }> = [];
-    for (const route of routes) {
+    for (const route of LIGHTHOUSE_ROUTES) {
       const url = new URL(
         route.path.replace(/^\//, ""),
         `${baseUrl}/`,

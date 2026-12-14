@@ -23,8 +23,11 @@ The `latest` tag tracks builds of `main`. [HTTP authentication and exposure](htt
 
 ### Changed
 
+- Share a filtered tool search by copying its URL. Each tool lists its inputs, constraints, expected results and the effects of repeating a call. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [#278](https://github.com/enthouan/trello-mcp/pull/278))
+- Choose a client based on its transport support and setup requirements. The guide explains limitations for stdio and HTTP connections. ([MCP client compatibility](https://trello-mcp.com/getting-started/compatibility/) · [#278](https://github.com/enthouan/trello-mcp/pull/278))
 - Each exposed tool advertises four explicit MCP behavior hints for read-only, destructive, idempotent, and external-system behavior. The generated tool catalog shows the corresponding operation and repeat-behavior labels. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [#270](https://github.com/enthouan/trello-mcp/pull/270))
 - The Docker Hub publisher mirrors the verified GHCR `latest` index after a `main` build is published. Stable tag runs publish only their exact version on Docker Hub. ([Docker Compose](https://trello-mcp.com/getting-started/docker/#install-and-distribution) · [#269](https://github.com/enthouan/trello-mcp/pull/269))
+- Update development and website dependencies, including Vitest 5.1.2, Biome 2.6.9 and Astro 7.4.13. ([#260](https://github.com/enthouan/trello-mcp/pull/260))
 
 ### Fixed
 

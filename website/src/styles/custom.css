@@ -119,8 +119,8 @@ html[data-has-hero] .card-grid:first-of-type > .card:first-child {
   --client-card-icon: var(--client-icon-opencode);
 }
 
-.sl-link-card a[data-client-icon="evidence"] {
-  --client-card-icon: var(--client-icon-evidence);
+.sl-link-card a[data-client-icon="compatibility"] {
+  --client-card-icon: var(--client-icon-compatibility);
 }
 
 .sl-link-card a[data-client-icon] .title {

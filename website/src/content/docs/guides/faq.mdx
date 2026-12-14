@@ -23,7 +23,7 @@ Choose this project when you specifically want to operate an inspectable, self-h
 | Changes | The catalog includes read, write, archive, and explicitly labeled permanent-delete operations; client approval is the enforcement boundary. | The official service supports granted read, write, and search access, but does not support permanent destructive deletes. |
 | Best fit | Auditable self-hosting, local-process integration, operator-controlled logs and networking, and broad REST-backed workflows. | Managed onboarding, official support, OAuth access control, and a smaller Trello-managed trust boundary. |
 
-Comparison last checked **August 10, 2026** against [Trello's official MCP documentation](https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/). Product capabilities can change, so review that page before choosing a service. The two services have different implementations; do not assume their tool surfaces or security models are interchangeable.
+Review [Trello's official MCP documentation](https://support.atlassian.com/trello/docs/connect-trello-to-ai-assistants-with-trello-mcp/) for the hosted service’s current capabilities. The two services have different tool sets and security models.
 
 ## Is there a hosted trello-mcp service?
 
@@ -34,7 +34,7 @@ No. The maintainers do not operate a hosted service for this repository. You run
 - Use **Docker with Streamable HTTP** when the server should run as a container or long-running service.
 - Use **local stdio** when the MCP client should launch the server as a child process on the same machine.
 
-The [Get Started guide](/getting-started/) covers both paths. Client support varies, so check the dated [compatibility evidence](/getting-started/compatibility/) before relying on a specific configuration.
+The [Get Started guide](/getting-started/) covers both paths. Client support varies, so check the [client requirements](/getting-started/compatibility/) before choosing a transport.
 
 ## What can the configured Trello credentials access?
 

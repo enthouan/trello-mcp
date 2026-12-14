@@ -271,6 +271,10 @@ const siteLinkRewrites = new Map([
   ["workflows.md", "/guides/workflows/"],
   ["mcp-client-compatibility.md", "/getting-started/compatibility/"],
   ["client-setup.md", "/getting-started/clients/"],
+  ...CLIENT_DOCUMENTATION_ORDER.map((key): [string, string] => {
+    const id = key === "vscode" ? "vs-code" : key;
+    return [`client-setup.md#${id}`, `/getting-started/clients/#${id}`];
+  }),
   [
     "client-setup.md#mcp-inspector-and-manual-clients",
     "/getting-started/clients/#mcp-inspector-and-manual-clients",
@@ -980,8 +984,8 @@ async function expectedFiles(): Promise<GeneratedFile[]> {
       path: paths.siteCompatibility,
       label: "website/src/content/docs/getting-started/compatibility.mdx",
       contents: starlightPage(
-        "Compatibility evidence",
-        "Dated evidence for MCP client setup, transport connection, tool discovery, and live Trello validation.",
+        "MCP client compatibility",
+        "Choose stdio or Streamable HTTP, check client requirements, and troubleshoot tool discovery.",
         rewriteSiteLinks(
           withoutDocumentTitle(
             clientCompatibility,
@@ -1109,13 +1113,20 @@ async function expectedFiles(): Promise<GeneratedFile[]> {
           'import ToolCatalog from "../../../components/ToolCatalog.astro";',
           'import { CATEGORY_COUNT, TOOL_COUNT } from "../../../data/tool-catalog.js";',
           "",
-          "The built-in catalog contains **{TOOL_COUNT} tools across {CATEGORY_COUNT} focused areas**. Names, descriptions, inputs, and behavior come from the same definitions the server registers. An instance with [tool selection](/reference/configuration/#tool-selection) configured advertises only the names it accepts.",
+          "Search **{TOOL_COUNT} tools** by name, purpose, result or input, then share the filtered URL.",
           "",
-          `**${toolBehaviorLabels.read}** tools read Trello state. **${toolBehaviorLabels.additive}** tools add resources or associations. **${toolBehaviorLabels.destructive}** covers updates, moves, clears, and deletions. Tool descriptions flag permanent deletion.`,
+          "<details>",
+          "<summary>How to read behavior labels and results</summary>",
+          "",
+          "The **{CATEGORY_COUNT} categories** cover the built-in catalog. Names, descriptions, inputs and behavior come from the definitions the server registers. A server with [tool selection](/reference/configuration/#tool-selection) advertises only the names it accepts.",
+          "",
+          `**Read only** finds tools that leave Trello unchanged. **Writes data** includes both **${toolBehaviorLabels.additive}** tools, which add resources or associations, and **Potentially destructive** tools. The **${toolBehaviorLabels.destructive}** label covers updates, moves, clears and deletions. Tool descriptions flag permanent deletion.`,
           "",
           `Every tool interacts with Trello, including server-local uploads. For mutations, **${toolRepeatLabels.idempotent}** means an identical repeat is expected to leave Trello as the first call left it. **${toolRepeatLabels.mayChange}** also covers operations with uncertain repeat behavior. Follow your client's approval and retry policy for every tool.`,
           "",
-          "Search by tool name, purpose, result, or input, or narrow the catalog by category and behavior. Every tool has a direct link. Example prompts use placeholder names and contain no credentials or account data.",
+          "Select a tool name for its direct link. Expand **Inputs** for types, allowed values and defaults. **Result** summarizes what the tool returns. Available fields can depend on your request and Trello permissions.",
+          "",
+          "</details>",
           "",
           "<ToolCatalog />",
           "",
