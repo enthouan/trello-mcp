@@ -1,14 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { VISUAL_ROUTES } from "../src/data/routes.js";
 import { expect, test } from "./browser/support.js";
-
-const routes = [
-  { name: "home", path: "/" },
-  { name: "getting-started", path: "/getting-started/" },
-  { name: "clients", path: "/getting-started/clients/" },
-  { name: "how-it-works", path: "/guides/how-it-works/" },
-  { name: "tools", path: "/reference/tools/" },
-] as const;
 
 const viewports = [
   { name: "desktop-1440x900", width: 1440, height: 900 },
@@ -18,7 +11,7 @@ const viewports = [
 test.describe("responsive visual QA matrix", () => {
   for (const viewport of viewports) {
     for (const theme of ["light", "dark"] as const) {
-      for (const route of routes) {
+      for (const route of VISUAL_ROUTES) {
         test(`${route.name} · ${theme} · ${viewport.name}`, async ({
           page,
         }, testInfo) => {

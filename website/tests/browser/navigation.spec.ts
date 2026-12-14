@@ -3,6 +3,7 @@ import {
   REPOSITORY_URL,
 } from "../../src/data/repository.js";
 import {
+  CANONICAL_WEBSITE_ORIGIN,
   LEGACY_REDIRECTS,
   PRIMARY_NAVIGATION,
   PUBLIC_ROUTES,
@@ -477,6 +478,29 @@ test("legacy routes navigate to their canonical destinations", async ({
   }
 });
 
+test("legacy compatibility links lead to usable setup guidance on mobile", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoLoaded(
+    page,
+    "/getting-started/compatibility/#named-client-test-details",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Configure your client", exact: true }),
+  ).toBeInViewport();
+  const setup = page.locator(
+    'main a[href="/getting-started/clients/#vs-code"]',
+  );
+  await setup.press("Enter");
+  await expect(page).toHaveURL(/\/getting-started\/clients\/#vs-code$/);
+  await expect(page.locator("main #vs-code")).toBeInViewport();
+  await assertNoPageOverflow(
+    page,
+    "client setup from an old compatibility link",
+  );
+});
+
 test("mobile menu is keyboard operable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await gotoLoaded(page, "/getting-started/");
@@ -574,8 +598,17 @@ test("all internal links, fragments, and runtime assets resolve", async ({
           links.map((link) => (link as HTMLAnchorElement).href),
         );
       for (const href of hrefs) {
-        const url = new URL(href);
-        if (url.origin !== base.origin) continue;
+        const target = new URL(href);
+        // Exercise absolute production links on the preview too.
+        if (
+          target.origin !== base.origin &&
+          target.origin !== CANONICAL_WEBSITE_ORIGIN
+        )
+          continue;
+        const url = new URL(base);
+        url.pathname = target.pathname;
+        url.search = target.search;
+        url.hash = target.hash;
         expect(
           obsoletePaths.has(url.pathname),
           `${route} links to ${url.pathname}`,
@@ -649,10 +682,18 @@ test("unknown routes return a real 404 page", async ({ page }) => {
 
   const response = await page.goto(missingPath, { waitUntil: "networkidle" });
   expect(response?.status()).toBe(404);
-  await expect(page.locator("body")).toContainText(/not found/i);
+  await expect(page.locator("main h1")).toHaveText("404");
+  await expect(page.locator("main")).toContainText(/not found/i);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    "noindex, nofollow",
+  );
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
   expect(
     problems.filter(({ kind }) => kind !== "console"),
     "404 emitted errors",
   ).toEqual([]);
   await assertNoPageOverflow(page, "real 404 response");
+  await page.locator('main a[href="/"]').first().press("Enter");
+  await expect(page).toHaveURL(new URL("/", page.url()).href);
 });

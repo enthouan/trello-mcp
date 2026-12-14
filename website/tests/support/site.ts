@@ -1,3 +1,11 @@
+import type { PUBLIC_ROUTES } from "../../src/data/routes.js";
+
+export {
+  PRIMARY_NAVIGATION,
+  PUBLIC_ROUTES,
+  REPRESENTATIVE_ACCESSIBILITY_ROUTES,
+} from "../../src/data/routes.js";
+
 export const DISCLAIMER =
   "trello-mcp is an independent, community-maintained project. It is not an official Trello or Atlassian product, service, or MCP implementation, and it is not affiliated with, endorsed by, or sponsored by Trello or Atlassian.";
 export const DEVELOPER_URL = "https://www.antoinemenard.com/";
@@ -57,31 +65,6 @@ export const CATALOG_PREVIEW_CATEGORIES = [
     ],
   ],
   ["search", "Search", 2, ["search", "search_members"]],
-] as const;
-
-export const PUBLIC_ROUTES = [
-  "/",
-  "/getting-started/",
-  "/getting-started/docker/",
-  "/getting-started/http/",
-  "/getting-started/stdio/",
-  "/getting-started/trello-api-key/",
-  "/getting-started/clients/",
-  "/getting-started/compatibility/",
-  "/guides/how-it-works/",
-  "/guides/workflows/",
-  "/guides/security/",
-  "/guides/operations/",
-  "/guides/troubleshooting/",
-  "/guides/faq/",
-  "/reference/",
-  "/reference/configuration/",
-  "/reference/tools/",
-  "/reference/api-coverage/",
-  "/reference/contributing/",
-  "/reference/reporting-issues/",
-  "/reference/security-policy/",
-  "/404.html",
 ] as const;
 
 export const PUBLIC_DOCUMENT_METADATA = {
@@ -195,29 +178,6 @@ export const PUBLIC_DOCUMENT_METADATA = {
   { title: string; description: string }
 >;
 
-export const PRIMARY_NAVIGATION = [
-  ["Install and run", "/getting-started/"],
-  ["Trello API key", "/getting-started/trello-api-key/"],
-  ["Set up your MCP client", "/getting-started/clients/"],
-  ["Compatibility", "/getting-started/compatibility/"],
-  ["Docker Compose", "/getting-started/docker/"],
-  ["Streamable HTTP", "/getting-started/http/"],
-  ["stdio", "/getting-started/stdio/"],
-  ["How it works", "/guides/how-it-works/"],
-  ["Workflows", "/guides/workflows/"],
-  ["Security & Data", "/guides/security/"],
-  ["Operations", "/guides/operations/"],
-  ["Troubleshooting", "/guides/troubleshooting/"],
-  ["FAQ", "/guides/faq/"],
-  ["Overview", "/reference/"],
-  ["Configuration", "/reference/configuration/"],
-  ["Tool catalog", "/reference/tools/"],
-  ["API coverage", "/reference/api-coverage/"],
-  ["Contributing", "/reference/contributing/"],
-  ["Reporting issues and support", "/reference/reporting-issues/"],
-  ["Security policy", "/reference/security-policy/"],
-] as const;
-
 export const LEGACY_REDIRECTS = [
   ["/get-started", "/getting-started/", "Install and run"],
   ["/get-started/docker", "/getting-started/docker/", "Docker Compose"],
@@ -246,16 +206,4 @@ export const LEGACY_REDIRECTS = [
 export const RESPONSIVE_VIEWPORTS = [
   { name: "desktop-1440", width: 1440, height: 900 },
   { name: "mobile", width: 390, height: 844 },
-] as const;
-
-export const REPRESENTATIVE_ACCESSIBILITY_ROUTES = [
-  "/",
-  "/getting-started/",
-  "/getting-started/clients/",
-  "/guides/how-it-works/",
-  "/guides/security/",
-  "/reference/",
-  "/reference/tools/",
-  "/reference/reporting-issues/",
-  "/404.html",
 ] as const;
