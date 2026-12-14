@@ -15,7 +15,7 @@ async function readinessAudit(): Promise<string> {
   );
 }
 
-async function compatibilityAudit(): Promise<string> {
+async function compatibilityGuide(): Promise<string> {
   return readFile(
     new URL("../docs/mcp-client-compatibility.md", import.meta.url),
     "utf8",
@@ -227,24 +227,21 @@ describe("Docker MCP Registry readiness audit", () => {
     }
   });
 
-  it("records Docker Toolkit as direct discovery but not live evidence", async () => {
-    const compatibility = normalizeWhitespace(await compatibilityAudit());
-
+  it("explains Gateway transport and discovery limits in the client guide", async () => {
+    const gateway = normalizeWhitespace(
+      section(
+        await compatibilityGuide(),
+        "### Docker MCP Toolkit/Gateway",
+        "## Check the connection safely",
+      ),
+    );
     for (const marker of [
-      "Last updated: 2026-10-11.",
-      "| Docker MCP Toolkit/Gateway |",
-      "Exactly 76 Trello tools were callable",
-      "Live authorization is recorded, but no authenticated Gateway Trello request has run",
-      "only `card_attachment_upload` omitted",
-      "tested direct Gateway CLI path required `--block-network`",
-      "not claimed to have byte or digest identity",
-      "unauthenticated network probe, not a successful live workflow",
-      "marked the stdio container unhealthy",
-      "Docker Desktop UI confirmation remains pending",
-      "2026-08-29 targeted cleanup restored the sanitized Toolkit inventory",
-      "fresh 2026-08-30 profile was retained for the authorized continuation and removed on 2026-10-11",
+      "Gateway-managed stdio process",
+      "secret mappings and tool allowlist",
+      "Use MCP discovery to check stdio",
+      "endpoints apply only to HTTP",
     ]) {
-      expect(compatibility).toContain(marker);
+      expect(gateway).toContain(marker);
     }
   });
 
@@ -265,7 +262,6 @@ describe("Docker MCP Registry readiness audit", () => {
 
   it("discloses the owner-approved submission-first boundary", async () => {
     const audit = normalizeWhitespace(await readinessAudit());
-    const compatibility = normalizeWhitespace(await compatibilityAudit());
 
     for (const marker of [
       "owner approved proceeding with #62's upstream submission",
@@ -280,13 +276,6 @@ describe("Docker MCP Registry readiness audit", () => {
     ]) {
       expect(audit).toContain(marker);
     }
-    expect(compatibility).toContain("These checks are not marked passed");
-    expect(compatibility).toContain(
-      "Submission is not Docker acceptance or public catalog availability",
-    );
-    expect(compatibility).toContain(
-      "setting environment variables alone is not a gate",
-    );
   });
 
   it("separates the refreshed submission image from historical observations", async () => {

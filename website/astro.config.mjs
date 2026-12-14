@@ -4,6 +4,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import { CANONICAL_WEBSITE_URL } from "./src/data/publication.js";
 import { REPOSITORY_URL } from "./src/data/repository.js";
+import { SIDEBAR } from "./src/data/routes.js";
 
 const socialImageUrl = new URL("social-card.png", CANONICAL_WEBSITE_URL).href;
 /** @type {Array<{ tag: "meta"; attrs: Record<string, string> }>} */
@@ -146,70 +147,7 @@ export default defineConfig({
           href: REPOSITORY_URL,
         },
       ],
-      sidebar: [
-        {
-          label: "Get started",
-          items: [
-            { slug: "getting-started", label: "Install and run" },
-            {
-              slug: "getting-started/trello-api-key",
-              label: "Trello API key",
-            },
-            {
-              slug: "getting-started/clients",
-              label: "Set up your MCP client",
-            },
-            {
-              slug: "getting-started/compatibility",
-              label: "Compatibility",
-            },
-            {
-              slug: "getting-started/docker",
-              label: "Docker Compose",
-            },
-            {
-              slug: "getting-started/http",
-              label: "Streamable HTTP",
-            },
-            { slug: "getting-started/stdio", label: "stdio" },
-          ],
-        },
-        {
-          label: "Guides",
-          items: [
-            { slug: "guides/how-it-works", label: "How it works" },
-            { slug: "guides/workflows", label: "Workflows" },
-            { slug: "guides/security", label: "Security & Data" },
-            { slug: "guides/operations", label: "Operations" },
-            {
-              slug: "guides/troubleshooting",
-              label: "Troubleshooting",
-            },
-            { slug: "guides/faq", label: "FAQ" },
-          ],
-        },
-        {
-          label: "Reference",
-          items: [
-            { slug: "reference", label: "Overview" },
-            {
-              slug: "reference/configuration",
-              label: "Configuration",
-            },
-            { slug: "reference/tools", label: "Tool catalog" },
-            { slug: "reference/api-coverage", label: "API coverage" },
-            { slug: "reference/contributing", label: "Contributing" },
-            {
-              slug: "reference/reporting-issues",
-              label: "Reporting issues and support",
-            },
-            {
-              slug: "reference/security-policy",
-              label: "Security policy",
-            },
-          ],
-        },
-      ],
+      sidebar: SIDEBAR,
       lastUpdated: true,
       pagination: true,
       pagefind: true,

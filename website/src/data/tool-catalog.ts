@@ -1,4 +1,5 @@
 import { describeToolBehavior } from "../../../docs/tool-behavior.js";
+import { describeToolInputs } from "../../../docs/tool-inputs.js";
 import { allTools } from "../../../src/trello/tools.js";
 
 type CatalogToolMetadata = readonly [name: string, result: string];
@@ -11,11 +12,6 @@ type CategoryDefinition = {
   tools: readonly CatalogToolMetadata[];
 };
 
-type InputSchema = {
-  description?: string;
-  safeParse(value: unknown): { success: boolean };
-};
-
 const categoryDefinitions = [
   {
     category: "credentials",
@@ -25,8 +21,11 @@ const categoryDefinitions = [
     example:
       "Tell me which Trello account this server uses and show the token permissions. Do not make changes.",
     tools: [
-      ["auth_whoami", "authenticated member object"],
-      ["auth_token_info", "configured token metadata"],
+      ["auth_whoami", "Authenticated member ID and requested profile fields"],
+      [
+        "auth_token_info",
+        "Token and member IDs, plus requested expiry and permissions",
+      ],
     ],
   },
   {
@@ -37,17 +36,26 @@ const categoryDefinitions = [
     example:
       "List the boards I can access, then show the open lists on the board I choose. Do not make changes.",
     tools: [
-      ["list_boards", "board array"],
-      ["board_create", "created board object"],
-      ["board_get", "board object"],
-      ["board_field_get", "selected board field"],
-      ["board_actions", "action array"],
-      ["board_lists", "list array"],
-      ["board_cards", "card array"],
-      ["board_custom_fields", "custom field array"],
-      ["board_labels", "label array"],
-      ["board_members", "member array"],
-      ["board_memberships", "membership array"],
+      ["list_boards", "Array of visible boards with IDs and names"],
+      ["board_create", "New board with its ID and name"],
+      ["board_get", "Board ID, name and requested fields"],
+      ["board_field_get", "Value of the selected board field"],
+      [
+        "board_actions",
+        "Array of board activity records for the requested page",
+      ],
+      ["board_lists", "Array of matching lists with IDs and names"],
+      ["board_cards", "Page of cards with IDs, names and requested fields"],
+      [
+        "board_custom_fields",
+        "Array of board field definitions with IDs and types",
+      ],
+      ["board_labels", "Array of board labels with IDs and requested fields"],
+      ["board_members", "Array of board members with selected profile fields"],
+      [
+        "board_memberships",
+        "Array of membership records, optionally including members",
+      ],
     ],
   },
   {
@@ -58,11 +66,20 @@ const categoryDefinitions = [
     example:
       "List my Trello workspaces and summarize the boards in the workspace I choose. Do not make changes.",
     tools: [
-      ["list_workspaces", "workspace array"],
-      ["workspace_get", "workspace object"],
-      ["workspace_boards", "board array"],
-      ["workspace_members", "member array"],
-      ["workspace_actions", "action array"],
+      [
+        "list_workspaces",
+        "Array of visible workspaces with IDs and requested fields",
+      ],
+      ["workspace_get", "Workspace ID and requested metadata"],
+      [
+        "workspace_boards",
+        "Array of matching workspace boards with IDs and names",
+      ],
+      [
+        "workspace_members",
+        "Array of workspace members matching the role filter",
+      ],
+      ["workspace_actions", "Page of activity records for the workspace"],
     ],
   },
   {
@@ -73,10 +90,10 @@ const categoryDefinitions = [
     example:
       "Using this Trello member username or id, list the cards assigned to that member. Do not make changes.",
     tools: [
-      ["member_get", "member object"],
-      ["member_boards", "board array"],
-      ["member_cards", "card array"],
-      ["member_workspaces", "workspace array"],
+      ["member_get", "Member ID and requested profile fields"],
+      ["member_boards", "Array of the member’s matching boards"],
+      ["member_cards", "Array of matching cards assigned to the member"],
+      ["member_workspaces", "Array of the member’s matching workspaces"],
     ],
   },
   {
@@ -87,13 +104,16 @@ const categoryDefinitions = [
     example:
       "Show the cards in the Doing list, ordered as Trello returns them. Do not make changes.",
     tools: [
-      ["list_get", "list object"],
-      ["list_create", "created list object"],
-      ["list_update", "updated list object"],
-      ["list_archive", "updated list object"],
-      ["list_move_to_board", "moved list object"],
-      ["list_actions", "action array"],
-      ["list_cards", "card array"],
+      ["list_get", "List ID, name and requested fields"],
+      ["list_create", "New list with its ID and name"],
+      ["list_update", "Updated list with its ID and name"],
+      ["list_archive", "List after changing its archive state"],
+      ["list_move_to_board", "List after the move to the destination board"],
+      ["list_actions", "Page of activity records for the list"],
+      [
+        "list_cards",
+        "Array of matching cards with IDs, names and selected fields",
+      ],
     ],
   },
   {
@@ -104,18 +124,21 @@ const categoryDefinitions = [
     example:
       "Show me the current details of this card and its board and list. Do not make changes.",
     tools: [
-      ["card_get", "card object"],
-      ["card_board", "board object"],
-      ["card_list", "list object"],
-      ["card_create", "created card object"],
-      ["card_update", "updated card object"],
-      ["card_due_date_set", "updated card object"],
-      ["card_position_set", "updated card object"],
-      ["card_cover_set", "updated card object"],
-      ["card_label_create_and_add", "created label object"],
-      ["card_delete", "validated deletion response"],
-      ["card_move", "moved card object"],
-      ["card_archive", "updated card object"],
+      ["card_get", "Card ID, name and requested details"],
+      ["card_board", "Parent board with its ID and name"],
+      ["card_list", "Current list with its ID and name"],
+      ["card_create", "New card with its ID and name"],
+      ["card_update", "Updated card with its ID and name"],
+      [
+        "card_due_date_set",
+        "Card after changing its due date or completion state",
+      ],
+      ["card_position_set", "Card after repositioning in its list"],
+      ["card_cover_set", "Card after the cover change"],
+      ["card_label_create_and_add", "New board label with its ID"],
+      ["card_delete", "Deletion response with an optional _value"],
+      ["card_move", "Card after the move to its destination list"],
+      ["card_archive", "Card after changing its archive state"],
     ],
   },
   {
@@ -126,11 +149,14 @@ const categoryDefinitions = [
     example:
       "List the attachments on this card and include their names and URLs. Do not make changes.",
     tools: [
-      ["card_attachments", "attachment array"],
-      ["card_attachment_get", "attachment object"],
-      ["card_attachment_add_url", "created attachment object"],
-      ["card_attachment_upload", "uploaded attachment object"],
-      ["card_attachment_delete", "validated deletion response"],
+      ["card_attachments", "Array of attachment IDs and metadata"],
+      ["card_attachment_get", "Attachment ID and available metadata"],
+      ["card_attachment_add_url", "URL attachment with its new ID"],
+      ["card_attachment_upload", "Uploaded attachment with its new ID"],
+      [
+        "card_attachment_delete",
+        "Attachment deletion response with an optional _value",
+      ],
     ],
   },
   {
@@ -141,16 +167,28 @@ const categoryDefinitions = [
     example:
       "Show every checklist and incomplete checklist item on this card. Do not make changes.",
     tools: [
-      ["card_checklists", "checklist array"],
-      ["card_checklist_create", "created checklist object"],
-      ["card_checklist_update", "updated checklist object"],
-      ["card_checklist_delete", "validated deletion response"],
-      ["card_checklist_item_create", "created checklist item object"],
-      ["card_checklist_items", "checklist item array"],
-      ["card_checklist_item_update", "updated checklist item object"],
-      ["card_checklist_item_set_checked", "updated checklist item object"],
-      ["card_checklist_item_move", "moved checklist item object"],
-      ["card_checklist_item_delete", "validated deletion response"],
+      ["card_checklists", "Array of checklists and any included items"],
+      ["card_checklist_create", "New checklist with its ID and name"],
+      ["card_checklist_update", "Updated checklist with its ID and name"],
+      [
+        "card_checklist_delete",
+        "Checklist deletion response with an optional _value",
+      ],
+      ["card_checklist_item_create", "New checklist item with its ID and name"],
+      [
+        "card_checklist_items",
+        "Array of items matching the checklist state filter",
+      ],
+      ["card_checklist_item_update", "Updated item with its ID and name"],
+      [
+        "card_checklist_item_set_checked",
+        "Checklist item after the state change",
+      ],
+      ["card_checklist_item_move", "Item in the destination checklist"],
+      [
+        "card_checklist_item_delete",
+        "Item deletion response with an optional _value",
+      ],
     ],
   },
   {
@@ -161,11 +199,20 @@ const categoryDefinitions = [
     example:
       "Using this custom field id, show its definition and options, then show the custom field values on this card. Do not make changes.",
     tools: [
-      ["card_custom_field_items", "custom field item array"],
-      ["card_custom_field_set", "custom field item result"],
-      ["card_custom_field_clear", "custom field clear result"],
-      ["custom_field_get", "custom field object"],
-      ["custom_field_options", "custom field option array"],
+      [
+        "card_custom_field_items",
+        "Array of field IDs with values or selected option IDs",
+      ],
+      ["card_custom_field_set", "Saved field item or Trello’s acknowledgement"],
+      [
+        "card_custom_field_clear",
+        "Cleared field item or Trello’s acknowledgement",
+      ],
+      [
+        "custom_field_get",
+        "Field definition with its ID, type and any options",
+      ],
+      ["custom_field_options", "Array of available options and their IDs"],
     ],
   },
   {
@@ -176,9 +223,12 @@ const categoryDefinitions = [
     example:
       "List the members assigned to this card and show their usernames. Do not make changes.",
     tools: [
-      ["card_members", "member array"],
-      ["card_member_add", "assignment confirmation"],
-      ["card_member_remove", "unassignment confirmation"],
+      ["card_members", "Array of assigned members with selected fields"],
+      ["card_member_add", "Success, member_added action, cardId and memberId"],
+      [
+        "card_member_remove",
+        "Success, member_removed action, cardId and memberId",
+      ],
     ],
   },
   {
@@ -189,10 +239,13 @@ const categoryDefinitions = [
     example:
       "Show the latest activity and comments on this card. Do not make changes.",
     tools: [
-      ["card_comment_add", "created comment action"],
-      ["card_comment_update", "updated comment action"],
-      ["card_comment_delete", "validated deletion response"],
-      ["card_actions", "action array"],
+      ["card_comment_add", "New comment action with its ID"],
+      ["card_comment_update", "Edited comment action with its ID"],
+      [
+        "card_comment_delete",
+        "Comment deletion response with an optional _value",
+      ],
+      ["card_actions", "Page of activity records for the card"],
     ],
   },
   {
@@ -203,13 +256,16 @@ const categoryDefinitions = [
     example:
       "Using this label id, show its details and list the labels currently applied to this card. Do not make changes.",
     tools: [
-      ["card_labels", "card label object"],
-      ["label_get", "label object"],
-      ["label_create", "created label object"],
-      ["label_update", "updated label object"],
-      ["label_delete", "validated deletion response"],
-      ["card_label_add", "label assignment confirmation"],
-      ["card_label_remove", "label removal confirmation"],
+      ["card_labels", "Card ID with any returned label IDs and label details"],
+      ["label_get", "Label ID and available board, name and color details"],
+      ["label_create", "New board label with its ID"],
+      ["label_update", "Updated board label with its ID"],
+      ["label_delete", "Board label deletion response with an optional _value"],
+      ["card_label_add", "Success, label_added action, cardId and labelId"],
+      [
+        "card_label_remove",
+        "Success, label_removed action, cardId and labelId",
+      ],
     ],
   },
   {
@@ -220,8 +276,11 @@ const categoryDefinitions = [
     example:
       "Search for cards mentioning launch and return at most ten matches. Do not make changes.",
     tools: [
-      ["search", "grouped search result object"],
-      ["search_members", "member array"],
+      [
+        "search",
+        "Separate arrays for cards, boards, members and organizations",
+      ],
+      ["search_members", "Array of matching member profiles with IDs"],
     ],
   },
 ] as const satisfies readonly CategoryDefinition[];
@@ -231,7 +290,17 @@ const configuredNames = categoryDefinitions.flatMap(({ tools }) =>
   tools.map(([name]) => name),
 );
 const configuredNameSet = new Set<string>(configuredNames);
-const runtimeNameSet = new Set<string>(allTools.map(({ name }) => name));
+
+if (toolsByName.size !== allTools.length) {
+  throw new Error("Duplicate name in the registered tool inventory.");
+}
+
+if (
+  new Set(categoryDefinitions.map(({ category }) => category)).size !==
+  categoryDefinitions.length
+) {
+  throw new Error("Duplicate tool category anchor.");
+}
 
 if (configuredNameSet.size !== configuredNames.length) {
   throw new Error("Tool catalog assigns at least one tool to multiple groups.");
@@ -240,37 +309,12 @@ if (configuredNameSet.size !== configuredNames.length) {
 const missingNames = allTools
   .map(({ name }) => name)
   .filter((name) => !configuredNameSet.has(name));
-const unknownNames = configuredNames.filter(
-  (name) => !runtimeNameSet.has(name),
-);
+const unknownNames = configuredNames.filter((name) => !toolsByName.has(name));
 
 if (missingNames.length > 0 || unknownNames.length > 0) {
   throw new Error(
     `Tool catalog grouping drifted from allTools. Missing: ${missingNames.join(", ") || "none"}. Unknown: ${unknownNames.join(", ") || "none"}.`,
   );
-}
-
-function toolInputs(toolName: string) {
-  const tool = toolsByName.get(toolName);
-  if (!tool) throw new Error(`Unknown tool catalog entry: ${toolName}`);
-  if (!("shape" in tool.inputSchema)) {
-    throw new Error(`Tool input schema is not an object: ${toolName}`);
-  }
-
-  return Object.entries(
-    tool.inputSchema.shape as Record<string, InputSchema>,
-  ).map(([name, schema]) => {
-    const description = schema.description?.trim();
-    if (!description) {
-      throw new Error(`Missing input description: ${toolName}.${name}`);
-    }
-
-    return {
-      name,
-      description,
-      required: !schema.safeParse(undefined).success,
-    };
-  });
 }
 
 function toolScope(
@@ -296,7 +340,7 @@ export const CATEGORY_ENTRIES = categoryDefinitions.map(
     tools: tools.map(([name, result]) => {
       const tool = toolsByName.get(name);
       if (!tool) throw new Error(`Unknown tool catalog entry: ${name}`);
-      const inputs = toolInputs(name);
+      const inputs = describeToolInputs(tool);
 
       return {
         behavior: describeToolBehavior(tool.annotations),

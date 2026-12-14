@@ -1,8 +1,6 @@
 ---
 // biome-ignore lint/correctness/noUnusedImports: Astro renders this component in the template below.
 import { Badge } from "@astrojs/starlight/components";
-// biome-ignore lint/correctness/noUnusedImports: Astro renders these labels in the template below.
-import { toolBehaviorLabels } from "../../../docs/tool-behavior.js";
 // biome-ignore lint/correctness/noUnusedImports: Astro renders these values in the template below.
 import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
 ---
@@ -12,12 +10,12 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
   data-tool-catalog
   data-tool-count={TOOL_COUNT}
 >
-  <form class="catalog-controls" data-catalog-controls hidden>
+  <form class="catalog-controls" data-catalog-controls autocomplete="off" hidden>
     <label>
       <span>Search tools</span>
       <input
         type="search"
-        name="query"
+        name="q"
         placeholder="Name, purpose, or input"
         autocomplete="off"
         data-catalog-search
@@ -38,12 +36,9 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
       <span>Behavior</span>
       <select name="behavior" data-catalog-behavior>
         <option value="all">All behaviors</option>
-        <option value="mutation">All mutations</option>
-        {
-          Object.entries(toolBehaviorLabels).map(([key, label]) => (
-            <option value={key}>{label}</option>
-          ))
-        }
+        <option value="read">Read only</option>
+        <option value="write">Writes data</option>
+        <option value="destructive">Potentially destructive</option>
       </select>
     </label>
     <button type="reset">Reset</button>
@@ -72,12 +67,8 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
                 <strong>Example prompt:</strong> “{example}”
               </p>
             </div>
-            <div class="category-count">
-              <Badge
-                text={`${tools.length} tools`}
-                size="small"
-                aria-label={`${tools.length} tools`}
-              />
+            <div class="category-count" data-category-count>
+              {tools.length} tools
             </div>
           </div>
           <ul>
@@ -96,10 +87,11 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
                   ...tool.inputs.flatMap((input) => [
                     input.name,
                     input.description,
+                    input.type,
                   ]),
                 ]
                   .join(" ")
-                  .toLocaleLowerCase();
+                  .toLowerCase();
 
                 return (
                   <li
@@ -180,6 +172,14 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
                                   />
                                 </dt>
                                 <dd>{input.description}</dd>
+                                <dd>
+                                  <span>{input.type}</span>
+                                  {input.defaultValue !== undefined && (
+                                    <span class="input-default">
+                                      Default <code>{input.defaultValue}</code>
+                                    </span>
+                                  )}
+                                </dd>
                               </div>
                             ))}
                           </dl>
@@ -193,7 +193,7 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
                       </div>
                       <div>
                         <dt>Result</dt>
-                        <dd><code>{tool.result}</code></dd>
+                        <dd>{tool.result}</dd>
                       </div>
                     </dl>
                   </li>
@@ -238,10 +238,8 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
     }
     controls.hidden = false;
 
-    controls.addEventListener("submit", (event) => event.preventDefault());
-
     const update = () => {
-      const query = search.value.trim().toLocaleLowerCase();
+      const query = search.value.trim().toLowerCase();
       let visibleCount = 0;
 
       for (const card of cards) {
@@ -252,7 +250,7 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
         const matchesBehavior =
           behavior.value === "all" ||
           card.dataset.behavior === behavior.value ||
-          (behavior.value === "mutation" &&
+          (behavior.value === "write" &&
             card.dataset.behavior !== "read");
         const visible = Boolean(
           matchesSearch && matchesCategory && matchesBehavior,
@@ -262,18 +260,98 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
       }
 
       for (const group of groups) {
-        group.hidden = !group.querySelector(
+        const count = group.querySelectorAll(
           "[data-tool-card]:not([hidden])",
-        );
+        ).length;
+        group.hidden = count === 0;
+        const badge = group.querySelector("[data-category-count]");
+        if (badge) badge.textContent = `${count} ${count === 1 ? "tool" : "tools"}`;
       }
 
       status.textContent = `${visibleCount} of ${cards.length} tools shown`;
       empty.hidden = visibleCount !== 0;
     };
 
-    controls.addEventListener("input", update);
-    controls.addEventListener("change", update);
-    controls.addEventListener("reset", () => window.setTimeout(update));
+    const hiddenTarget = () => {
+      const target = document.getElementById(location.hash.slice(1));
+      return target && root.contains(target) && target.closest("[hidden]")
+        ? target
+        : null;
+    };
+
+    // Each selection, reset or new search is a navigation step. Subsequent
+    // keystrokes edit that search until blur or Enter commits it.
+    let editingSearch = false;
+    const save = (replace: boolean) => {
+      const url = new URL(location.href);
+      for (const field of [search, category, behavior]) {
+        if (field === search ? !field.value : field.value === "all") {
+          url.searchParams.delete(field.name);
+        } else {
+          url.searchParams.set(field.name, field.value);
+        }
+      }
+      // Retain a shared fragment until an explicit filter hides its target.
+      if (hiddenTarget()) url.hash = "";
+      if (url.href === location.href) return;
+      if (replace) history.replaceState(history.state, "", url);
+      else history.pushState(history.state, "", url);
+    };
+
+    const clearFilters = () => {
+      search.value = "";
+      category.value = "all";
+      behavior.value = "all";
+      update();
+    };
+
+    const restore = () => {
+      editingSearch = false;
+      const params = new URLSearchParams(location.search);
+      search.value = params.get(search.name) ?? "";
+      for (const select of [category, behavior]) {
+        select.value = params.get(select.name) ?? "all";
+        if (select.selectedIndex < 0) select.value = "all";
+      }
+      update();
+      // A direct tool or category link takes precedence over stale filters.
+      const target = hiddenTarget();
+      if (target) {
+        clearFilters();
+        save(true);
+        target.scrollIntoView();
+      }
+    };
+
+    search.addEventListener("input", () => {
+      update();
+      save(editingSearch);
+      editingSearch = true;
+    });
+    search.addEventListener("blur", () => {
+      editingSearch = false;
+    });
+    controls.addEventListener("submit", (event) => {
+      event.preventDefault();
+      editingSearch = false;
+    });
+    for (const select of [category, behavior]) {
+      select.addEventListener("change", () => {
+        editingSearch = false;
+        update();
+        save(false);
+      });
+    }
+    controls.addEventListener("reset", (event) => {
+      event.preventDefault();
+      editingSearch = false;
+      clearFilters();
+      save(false);
+      search.focus();
+    });
+    window.addEventListener("popstate", restore);
+    window.addEventListener("pageshow", restore);
+    restore();
   }
 
   function initializeToolCatalogs() {
@@ -402,6 +480,9 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
 
   .category-count {
     flex: 0 0 auto;
+    color: var(--sl-color-text-accent);
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
   }
 
   .tool-heading {
@@ -466,6 +547,11 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
 
   .tool-inputs dl > div {
     min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .input-default {
+    display: block;
   }
 
   .tool-inputs dt {
@@ -522,7 +608,7 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .tool-group > ul > li:nth-child(even) {
+    .tool-group > ul > li:nth-child(even of :not([hidden])) {
       border-inline-start: 1px solid var(--sl-color-gray-6);
     }
   }
