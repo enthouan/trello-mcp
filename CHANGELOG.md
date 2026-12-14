@@ -19,6 +19,7 @@ custom container. For direct Node installations serving remote clients, set
 - Docker Hub’s `latest` now follows `main` and matches the published GHCR `latest` digest. Pin an exact version on either registry to stay on a stable release. ([Docker Hub tag policy](https://github.com/enthouan/trello-mcp/blob/main/docs/dockerhub.md))
 - Direct HTTP launches bind to loopback by default. Wider binds require a bearer token unless the operator explicitly enables unauthenticated exposure behind another access-control layer. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#261](https://github.com/enthouan/trello-mcp/pull/261))
 - HTTP requests carrying a browser origin must come from loopback or an origin listed in `MCP_ALLOWED_ORIGINS`. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#261](https://github.com/enthouan/trello-mcp/pull/261))
+- Share filtered views of the tool catalog and check input types, defaults and repeat effects before approving a call. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [#278](https://github.com/enthouan/trello-mcp/pull/278))
 
 ## v1.0.5
 
