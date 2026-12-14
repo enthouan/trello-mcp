@@ -308,7 +308,7 @@ describe("production asset safety", () => {
     expect(css).not.toMatch(/url\(["']?https?:/);
     for (const name of [
       "claude",
-      "evidence",
+      "compatibility",
       "inspector",
       "openai",
       "opencode",

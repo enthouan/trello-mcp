@@ -1,9 +1,8 @@
 # Set up your MCP client
 
-This is the canonical setup guide for connecting MCP clients to `trello-mcp`.
-Choose one transport, keep credentials out of source control, and then follow the
-client-specific example below. For dated test evidence, see
-[MCP Client Compatibility](mcp-client-compatibility.md).
+Choose a transport, prepare the server and follow the example for your client.
+Check [MCP client compatibility](mcp-client-compatibility.md) for launch
+requirements, bearer-header support and client-specific limitations.
 
 ## Choose a transport
 
@@ -77,7 +76,7 @@ environment that way.
 
 ## Codex
 
-Codex CLI reads MCP entries from `~/.codex/config.toml`. The examples below were directly tested in Codex CLI. A trusted project may instead use `.codex/config.toml`; this repository ignores that local file. Choose one of the following `trello` tables, not both.
+Codex CLI reads MCP entries from `~/.codex/config.toml`. A trusted project may instead use `.codex/config.toml`; this repository ignores that local file. Choose one of the following `trello` tables, not both.
 
 ### Codex over stdio
 
@@ -154,7 +153,7 @@ Reference: [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp).
 
 ## Claude Desktop
 
-[Claude Desktop's current local-server guidance](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) emphasizes one-click desktop extensions (`.mcpb`). This repository does not yet ship an MCPB package. Packaging one would be separate work. The current [MCP local-server walkthrough](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers) also documents Claude Desktop's manual JSON path; that is the directly tested `stdio` path today.
+[Claude Desktop's current local-server guidance](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) emphasizes one-click desktop extensions (`.mcpb`). This project ships no MCPB package. Follow the [MCP local-server walkthrough](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers) to configure a manual `stdio` entry.
 
 Edit the user-local Claude Desktop configuration:
 
@@ -181,7 +180,7 @@ Merge this server into the existing `mcpServers` object. Do not replace other en
 
 Use an absolute path to `node` because a desktop app may not inherit your shell's `PATH`. This plaintext user-local config contains the secrets for the manual path, so restrict access to it and do not copy it into the repository or a support ticket.
 
-Fully quit and reopen Claude Desktop after changing the file. A successful startup initializes the `trello` server and requests `tools/list`. Claude Desktop does not expose a documented custom bearer-header field for this manual local path, so this guide does not claim an HTTP bearer-token setup for it.
+Fully quit and reopen Claude Desktop after changing the file. A successful startup initializes the `trello` server and requests `tools/list`. Claude Desktop does not expose a documented custom bearer-header field for this manual entry. Use stdio here.
 
 ## VS Code
 
@@ -389,7 +388,8 @@ Any other MCP client can use the same transport contract:
 - Streamable HTTP: connect to `/mcp` and, when `MCP_AUTH_TOKEN` is enabled, send
   `Authorization: Bearer <token>` on every request.
 
-Only claim HTTP bearer compatibility when the client can configure that header.
+If the client cannot set the bearer header, use local stdio or a client that
+can send it. Keep authentication enabled on exposed servers.
 
 ### Verify a selected catalog
 

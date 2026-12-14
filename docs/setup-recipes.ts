@@ -87,7 +87,7 @@ bearer_token_env_var = "TRELLO_MCP_BEARER_TOKEN"`,
     documentation: {
       heading: "Codex",
       introduction:
-        "Codex CLI reads MCP entries from `~/.codex/config.toml`. The examples below were directly tested in Codex CLI. A trusted project may instead use `.codex/config.toml`; this repository ignores that local file. Choose one of the following `trello` tables, not both.",
+        "Codex CLI reads MCP entries from `~/.codex/config.toml`. A trusted project may instead use `.codex/config.toml`; this repository ignores that local file. Choose one of the following `trello` tables, not both.",
       stdioHeading: "Codex over stdio",
       afterStdio:
         "`env_vars` forwards the already exported credentials without writing their values into TOML. Launch Codex CLI from the shell that exported them. If Codex cannot resolve `node`, replace it with an absolute executable path.",
@@ -176,7 +176,7 @@ bearer_token_env_var = "TRELLO_MCP_BEARER_TOKEN"`,
   }
 }`,
     httpUnavailableNote:
-      "Claude Desktop does not expose a documented custom bearer-header field for this manual local path, so this guide does not claim an HTTP bearer-token setup for it.",
+      "Claude Desktop does not expose a documented custom bearer-header field for this manual entry. Use stdio here.",
     reload:
       "Fully quit and reopen Claude Desktop, then inspect Connectors or Developer settings for the trello server and its tools.",
     secretNote:
@@ -187,9 +187,9 @@ bearer_token_env_var = "TRELLO_MCP_BEARER_TOKEN"`,
     documentation: {
       heading: "Claude Desktop",
       introduction:
-        "[Claude Desktop's current local-server guidance](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) emphasizes one-click desktop extensions (`.mcpb`). This repository does not yet ship an MCPB package. Packaging one would be separate work. The current [MCP local-server walkthrough](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers) also documents Claude Desktop's manual JSON path; that is the directly tested `stdio` path today.\n\nEdit the user-local Claude Desktop configuration:\n\n- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`\n- Windows: `%APPDATA%\\Claude\\claude_desktop_config.json`\n\nMerge this server into the existing `mcpServers` object. Do not replace other entries:",
+        "[Claude Desktop's current local-server guidance](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop) emphasizes one-click desktop extensions (`.mcpb`). This project ships no MCPB package. Follow the [MCP local-server walkthrough](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers) to configure a manual `stdio` entry.\n\nEdit the user-local Claude Desktop configuration:\n\n- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`\n- Windows: `%APPDATA%\\Claude\\claude_desktop_config.json`\n\nMerge this server into the existing `mcpServers` object. Do not replace other entries:",
       afterStdio:
-        "Use an absolute path to `node` because a desktop app may not inherit your shell's `PATH`. This plaintext user-local config contains the secrets for the manual path, so restrict access to it and do not copy it into the repository or a support ticket.\n\nFully quit and reopen Claude Desktop after changing the file. A successful startup initializes the `trello` server and requests `tools/list`. Claude Desktop does not expose a documented custom bearer-header field for this manual local path, so this guide does not claim an HTTP bearer-token setup for it.",
+        "Use an absolute path to `node` because a desktop app may not inherit your shell's `PATH`. This plaintext user-local config contains the secrets for the manual path, so restrict access to it and do not copy it into the repository or a support ticket.\n\nFully quit and reopen Claude Desktop after changing the file. A successful startup initializes the `trello` server and requests `tools/list`. Claude Desktop does not expose a documented custom bearer-header field for this manual entry. Use stdio here.",
     },
   },
   {
@@ -322,7 +322,7 @@ bearer_token_env_var = "TRELLO_MCP_BEARER_TOKEN"`,
     reload:
       "Relaunch OpenCode and run opencode2 mcp list. OpenCode does not currently promise hot reload after direct configuration edits.",
     secretNote:
-      "Keep the environment that supplies TRELLO_API_KEY and TRELLO_TOKEN private. This recipe was documentation-reviewed and syntax-checked, not directly run.",
+      "Keep the environment that supplies TRELLO_API_KEY and TRELLO_TOKEN private.",
     docsLabel: "OpenCode MCP documentation",
     docsUrl: "https://opencode.ai/v2/docs/mcp-servers",
     documentation: {

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   formatRepositoryStarCount,
@@ -268,7 +269,7 @@ describe("installation and onboarding content", () => {
     );
   });
 
-  it("keeps compatibility evidence ordered and stale branding absent", async () => {
+  it("links client requirements and retains historical section targets", async () => {
     const compatibility = await readRoute("/getting-started/compatibility/");
     const expectedOrder = [
       "Codex",
@@ -298,11 +299,87 @@ describe("installation and onboarding content", () => {
     expect(compatibilityText).not.toMatch(
       /owner-approved assumption|issue branch|\basdf\b|Homebrew/i,
     );
+    for (const text of [
+      "TRANSPORT=stdio",
+      "Streamable HTTP",
+      "Authorization: Bearer",
+      "MCP_ALLOWED_ORIGINS",
+      "Agent Host",
+      ".mcpb",
+      "tools/list",
+      "auth_whoami",
+    ])
+      expect(compatibilityText).toContain(text);
+    for (const id of [
+      "evidence-labels",
+      "2026-08-07-validation-environment",
+      "2026-08-2930-docker-toolkit-validation-environment",
+      "current-validation-record",
+      "named-client-test-details",
+      "live-trello-workflow-status",
+      "documentation-and-visual-review",
+      "codex",
+      "claude-code",
+      "claude-desktop",
+      "vs-code",
+      "opencode",
+      "mcp-inspector",
+      "docker-mcp-toolkitgateway",
+    ]) {
+      expect(findById(compatibility.document, id), id).toHaveLength(1);
+    }
+    expect(
+      elements(
+        compatibility.document,
+        (node) => node.tagName === "table" || hasClass(node, "sl-badge"),
+      ),
+    ).toHaveLength(0);
+    for (const id of [
+      "codex",
+      "claude-code",
+      "claude-desktop",
+      "vs-code",
+      "opencode",
+      "mcp-inspector-and-manual-clients",
+    ]) {
+      expect(anchorHrefs(compatibility.document)).toContain(
+        `/getting-started/clients/#${id}`,
+      );
+    }
+  });
+
+  it("keeps client setup free of public test records", async () => {
+    const retired =
+      /compatibility (?:evidence|record|matrix)|directly tested|tested over|configuration reviewed|documentation-reviewed|syntax-checked|not tested|dated (?:test|client)|live.validation (?:status|evidence)|last checked|official docs reviewed|named-client test details/i;
+    for (const path of [
+      "README.md",
+      "docs/client-setup.md",
+      "docs/mcp-client-compatibility.md",
+      "docs/setup-recipes.ts",
+      "docs/troubleshooting.md",
+    ]) {
+      const source = await readFile(
+        new URL(`../../../${path}`, import.meta.url),
+        "utf8",
+      );
+      expect(source, path).not.toMatch(retired);
+    }
+    for (const route of [
+      "/",
+      "/getting-started/",
+      "/getting-started/clients/",
+      "/getting-started/compatibility/",
+      "/guides/faq/",
+      "/guides/troubleshooting/",
+      "/reference/",
+    ]) {
+      expect(routeText(await readRoute(route)), route).not.toMatch(retired);
+    }
   });
 });
 
 describe("homepage and reference content", () => {
-  it("keeps the homepage actions, trust evidence, clients, and roadmap", async () => {
+  it("keeps the homepage actions, safety guidance, clients, and roadmap", async () => {
     const page = await readRoute("/");
     const text = routeText(page);
     const hrefs = anchorHrefs(page.document);
@@ -330,10 +407,14 @@ describe("homepage and reference content", () => {
     for (const label of [
       "Get started",
       "View on GitHub",
-      "77 catalog-backed tools",
-      "Choose your trust boundary",
-      "Trello secrets stay out of prompts",
-      "Archive before delete",
+      "Explore 77 Trello tools",
+      "Choose where to run it",
+      "Keep credentials private",
+      "Start with a read",
+      "auth_whoami",
+      "no network listener",
+      "requires a bearer token by default",
+      "Before approving a write",
       "Let your MCP client create a Trello card for you",
       "Pick your MCP client",
       "One canonical, searchable tool catalog",
@@ -348,6 +429,9 @@ describe("homepage and reference content", () => {
       ROADMAP_URL,
       "/reference/tools/",
       "/getting-started/clients/",
+      "/getting-started/compatibility/",
+      "/guides/security/",
+      "/reference/configuration/#tool-selection",
     ]) {
       expect(hrefs).toContain(href);
     }
@@ -458,7 +542,7 @@ describe("homepage and reference content", () => {
       "self-hosted",
       "credentials",
       "permanently delete",
-      "Comparison last checked August 10, 2026",
+      "official MCP documentation",
       "Each connection supports one authorized Workspace at launch",
     ]) {
       expect(faq).toContain(marker);

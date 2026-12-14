@@ -18,7 +18,7 @@ export const HERO_TAGLINE =
 
 export const CLIENT_ICON_SOURCES = {
   claude: ["fab", "claude"],
-  evidence: ["fas", "clipboard-check"],
+  compatibility: ["fas", "clipboard-check"],
   inspector: ["fas", "magnifying-glass"],
   openai: ["fab", "openai"],
   opencode: ["fas", "robot"],
@@ -121,9 +121,9 @@ export const PUBLIC_DOCUMENT_METADATA = {
       "Configure trello-mcp over local stdio or Streamable HTTP in supported MCP clients.",
   },
   "/getting-started/compatibility/": {
-    title: "Compatibility evidence",
+    title: "MCP client compatibility",
     description:
-      "Dated evidence for MCP client setup, transport connection, tool discovery, and live Trello validation.",
+      "Choose stdio or Streamable HTTP, check client requirements, and troubleshoot tool discovery.",
   },
   "/guides/how-it-works/": {
     title: "How it works",
@@ -228,7 +228,7 @@ export const LEGACY_REDIRECTS = [
   [
     "/clients/compatibility",
     "/getting-started/compatibility/",
-    "Compatibility evidence",
+    "MCP client compatibility",
   ],
   ["/concepts/how-it-works", "/guides/how-it-works/", "How it works"],
   ["/security", "/guides/security/", "Security and data flow"],

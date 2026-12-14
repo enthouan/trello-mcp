@@ -271,6 +271,10 @@ const siteLinkRewrites = new Map([
   ["workflows.md", "/guides/workflows/"],
   ["mcp-client-compatibility.md", "/getting-started/compatibility/"],
   ["client-setup.md", "/getting-started/clients/"],
+  ...CLIENT_DOCUMENTATION_ORDER.map((key): [string, string] => {
+    const id = key === "vscode" ? "vs-code" : key;
+    return [`client-setup.md#${id}`, `/getting-started/clients/#${id}`];
+  }),
   [
     "client-setup.md#mcp-inspector-and-manual-clients",
     "/getting-started/clients/#mcp-inspector-and-manual-clients",
@@ -980,8 +984,8 @@ async function expectedFiles(): Promise<GeneratedFile[]> {
       path: paths.siteCompatibility,
       label: "website/src/content/docs/getting-started/compatibility.mdx",
       contents: starlightPage(
-        "Compatibility evidence",
-        "Dated evidence for MCP client setup, transport connection, tool discovery, and live Trello validation.",
+        "MCP client compatibility",
+        "Choose stdio or Streamable HTTP, check client requirements, and troubleshoot tool discovery.",
         rewriteSiteLinks(
           withoutDocumentTitle(
             clientCompatibility,

@@ -40,7 +40,7 @@ export function getClientPickerGrid(page: Page) {
   return page
     .locator("main .card-grid")
     .filter({ hasText: "Claude Desktop" })
-    .filter({ hasText: "All compatibility evidence" })
+    .filter({ hasText: "Client compatibility" })
     .first();
 }
 
