@@ -256,6 +256,26 @@ test("catalog filters and expanded cards fit 390px and 320px viewports", async (
       await gotoLoaded(page, "/reference/tools/");
       const catalog = page.locator("[data-tool-catalog]");
       const controls = catalog.locator("[data-catalog-controls]");
+      if (width === 390) {
+        await expect(controls.getByRole("searchbox")).toBeInViewport({
+          ratio: 1,
+        });
+        await expect(controls.getByLabel("Behavior")).toBeInViewport({
+          ratio: 1,
+        });
+        const legend = page.getByText(
+          "How to read behavior labels and results",
+          { exact: true },
+        );
+        const selection = page.locator(
+          'main a[href="/reference/configuration/#tool-selection"]',
+        );
+        await expect(selection).toBeHidden();
+        await legend.press("Enter");
+        await expect(selection).toBeVisible();
+        await legend.press("Space");
+        await expect(selection).toBeHidden();
+      }
       await page
         .getByRole("combobox", { name: "Behavior" })
         .selectOption({ label: "Potentially destructive" });

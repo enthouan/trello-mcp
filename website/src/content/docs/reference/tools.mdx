@@ -6,13 +6,20 @@ description: "Search 77 Trello MCP tools by category, behavior, name, purpose, a
 import ToolCatalog from "../../../components/ToolCatalog.astro";
 import { CATEGORY_COUNT, TOOL_COUNT } from "../../../data/tool-catalog.js";
 
-The built-in catalog contains **{TOOL_COUNT} tools across {CATEGORY_COUNT} focused areas**. Names, descriptions, inputs, and behavior come from the same definitions the server registers. An instance with [tool selection](/reference/configuration/#tool-selection) configured advertises only the names it accepts.
+Search **{TOOL_COUNT} tools** by name, purpose, result or input, then share the filtered URL.
+
+<details>
+<summary>How to read behavior labels and results</summary>
+
+The **{CATEGORY_COUNT} categories** cover the built-in catalog. Names, descriptions, inputs and behavior come from the definitions the server registers. A server with [tool selection](/reference/configuration/#tool-selection) advertises only the names it accepts.
 
 **Read only** finds tools that leave Trello unchanged. **Writes data** includes both **Additive** tools, which add resources or associations, and **Potentially destructive** tools. The **May overwrite or remove** label covers updates, moves, clears and deletions. Tool descriptions flag permanent deletion.
 
 Every tool interacts with Trello, including server-local uploads. For mutations, **No added effect on repeat** means an identical repeat is expected to leave Trello as the first call left it. **May change on repeat** also covers operations with uncertain repeat behavior. Follow your client's approval and retry policy for every tool.
 
-Search by name, purpose, result or input. Use the filters to narrow the list, copy the URL to share a view or select a tool name for its direct link. Expand **Inputs** for types, allowed values and defaults.
+Select a tool name for its direct link. Expand **Inputs** for types, allowed values and defaults. **Result** summarizes what the tool returns. Available fields can depend on your request and Trello permissions.
+
+</details>
 
 <ToolCatalog />
 
