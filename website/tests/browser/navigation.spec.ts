@@ -668,7 +668,11 @@ test("all internal links, fragments, and runtime assets resolve", async ({
 });
 
 test("unknown routes return a real 404 page", async ({ page }) => {
-  const missingPath = "/this-page-intentionally-does-not-exist";
+  // Without the trailing slash Astro preview returns its own routing error
+  // before the request can reach the built site's 404 document.
+  const missingPath = "/this-page-intentionally-does-not-exist/";
+  const slashless = await page.request.get(missingPath.slice(0, -1));
+  expect(slashless.status()).toBe(404);
   const problems = monitorBrowserProblems(page, {
     allowConsole: (message) => message.includes("404 (Not Found)"),
     allowResponse: (response) =>
