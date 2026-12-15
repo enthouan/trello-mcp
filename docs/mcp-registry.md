@@ -26,6 +26,16 @@ running an image; a successful metadata check alone cannot make that decision.
 
 ### Verified GHCR artifact and limits
 
+On 2026-12-15, `corepack pnpm image:verify` verified the
+[v1.0.5](https://github.com/enthouan/trello-mcp/releases/tag/v1.0.5) GHCR index
+`sha256:56aa69deb44a0a9e607d40daab20064a08a9dda7e83618dfb6bbbe7645d77679`
+against commit `f84660117da89c5868271c4241ce82c6b98caa1b`. Both Linux platforms
+had matching image metadata, SPDX SBOMs and maximum BuildKit provenance.
+This check covers the maintainer image only. Docker's proposed build has
+its own [acceptance checklist](#docker-built-verification-after-acceptance).
+
+#### Historical v1.0.3 evidence
+
 The existing verifier and the read-only command below independently retrieved
 v1.0.3 anonymously on 2026-10-14 UTC, without running a container or contacting
 Trello. The expected identity comes from the maintainer's
@@ -209,7 +219,7 @@ decision recorded with the receiving issue and these acceptance criteria.
 
 - [ ] Confirm the accepted catalog record, `source.commit`, Dockerfile, image
   repository, and publisher. The pending submission selects `mcp/trello-mcp`
-  from `d7c22c78223b60ccabe269ae3af2415957fed861`; record any accepted change.
+  from `f84660117da89c5868271c4241ce82c6b98caa1b` (v1.0.5). Record any accepted change.
 - [ ] Record the immutable Docker index and every runnable platform digest;
   compare architectures, source/revision, configuration, and build metadata
   against the accepted record, without assuming equality with GHCR.

@@ -86,10 +86,32 @@ describe("Docker MCP Registry metadata", () => {
     expect(icon.href).toBe("https://trello-mcp.com/favicon.svg");
     expect(source).toEqual({
       project: "https://github.com/enthouan/trello-mcp",
-      commit: "d7c22c78223b60ccabe269ae3af2415957fed861",
+      commit: "f84660117da89c5868271c4241ce82c6b98caa1b",
       dockerfile: "Dockerfile",
     });
     expect(source.commit).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("uses the submitted source in both current Docker acceptance records", async () => {
+    const { parsed } = await metadata();
+    const { commit } = record(parsed.source, "source");
+    const [readiness, trust] = await Promise.all([
+      readFile(
+        new URL("../docs/registry-readiness.md", import.meta.url),
+        "utf8",
+      ),
+      readFile(new URL("../docs/mcp-registry.md", import.meta.url), "utf8"),
+    ]);
+
+    // Earlier validation records intentionally retain their original commits.
+    const mapping = readiness
+      .split("\n")
+      .find((line) => line.startsWith("| `source.commit` |"));
+    const checklist = trust
+      .split("### Docker-built verification after acceptance")[1]
+      ?.split("\n## ")[0];
+    expect(mapping).toContain(commit);
+    expect(checklist).toContain(commit);
   });
 
   it("fixes stdio runtime behavior and the sole outbound host", async () => {
