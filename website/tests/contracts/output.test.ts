@@ -1,4 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { REPOSITORY_URL } from "../../src/data/repository.js";
 import { LIGHTHOUSE_ROUTES, VISUAL_ROUTES } from "../../src/data/routes.js";
@@ -96,6 +97,21 @@ describe("production route contracts", () => {
       expect(source).not.toContain("Edit page");
       expect(normalizedText(document)).toContain(FOOTER_ATTRIBUTION);
       expect(normalizedText(document)).toContain(FOOTER_DISCLAIMER);
+
+      expect(linkHref(document, "icon")).toEqual([
+        "/favicon.svg?v=full-bleed-split-card",
+      ]);
+      const touchIcons = findByAttribute(
+        document,
+        "link",
+        "rel",
+        "apple-touch-icon",
+      );
+      expect(touchIcons).toHaveLength(1);
+      const touchIcon = required(touchIcons[0], "apple-touch-icon");
+      expect(touchIcon.parentNode?.nodeName).toBe("head");
+      expect(attribute(touchIcon, "sizes")).toBe("180x180");
+      expect(attribute(touchIcon, "href")).toBe("/apple-touch-icon.png");
 
       const runtimeAssets = elements(document, (element) =>
         ["img", "script", "source"].includes(element.tagName),
@@ -330,6 +346,20 @@ describe("Cloudflare-static publication contracts", () => {
 });
 
 describe("production asset safety", () => {
+  it("ships a full-size Apple touch icon with transparent corners", async () => {
+    const icon = sharp(await readDistBuffer("apple-touch-icon.png"));
+    expect(await icon.metadata()).toMatchObject({
+      format: "png",
+      width: 180,
+      height: 180,
+      hasAlpha: true,
+    });
+
+    const alpha = await icon.extractChannel("alpha").raw().toBuffer();
+    expect(alpha[0]).toBe(0);
+    expect(alpha[90]).toBe(255);
+  });
+
   it("ships the local project mark and accessible request-flow diagram", async () => {
     const favicon = await readDist("favicon.svg");
     const requestFlow = await readDist("request-flow.svg");
