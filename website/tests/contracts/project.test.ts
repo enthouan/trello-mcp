@@ -78,7 +78,9 @@ describe("website package and command boundaries", () => {
     expect(workspaceConfig).toMatchObject({
       packages: ["website"],
       overrides: {
-        "fast-uri@>=3.0.0 <3.1.8": "3.1.8",
+        "@hono/node-server@>=2.0.0 <2.1.11": "2.1.11",
+        "cross-spawn@>=7.0.0 <7.1.2": "7.1.2",
+        "fast-uri@>=3.0.0 <3.1.9": "3.1.9",
         "qs@>=2.2.5 <6.16.0": "6.16.0",
       },
       allowUnusedPatches: true,
