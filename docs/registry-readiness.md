@@ -1,5 +1,16 @@
 # Docker MCP Registry readiness
 
+**Pending Docker review as of 2026-12-15.** [PR #5625](https://github.com/docker/mcp-registry/pull/5625)
+selects [Trello MCP v1.0.5](https://github.com/enthouan/trello-mcp/releases/tag/v1.0.5).
+The checked-in `server.yaml` and `tools.json` match the
+[submitted files](https://github.com/enthouan/mcp-registry/tree/176ca8c760c7b3079ad034839d38823ac1f8cff8/servers/trello-mcp)
+byte for byte. Both [validation](https://github.com/docker/mcp-registry/actions/runs/45531440106)
+and the [security review trigger](https://github.com/docker/mcp-registry/actions/runs/45531440112)
+report `action_required`. Docker maintainers must authorize those runs.
+The Desktop credential form and authenticated Gateway checks remain deferred.
+
+## Historical Toolkit validation
+
 Last verified: **2026-10-11**
 
 Trust/status refresh: **2026-10-14 UTC**. The selected Docker-built path is
@@ -38,9 +49,9 @@ their tested dates and source revisions.
 | --- | --- | --- |
 | Docker MCP Registry `main` | [`49b643ce3fc73e6ee80bb962719b6e2990e3d397`](https://github.com/docker/mcp-registry/tree/49b643ce3fc73e6ee80bb962719b6e2990e3d397) | Refreshed upstream checkout for the October validation; contribution rules, schema, and Taskfile are unchanged from the August audit. |
 | Docker MCP Registry initial audit | [`8c773729f13f036da8c909be503fe433923a9aa2`](https://github.com/docker/mcp-registry/tree/8c773729f13f036da8c909be503fe433923a9aa2) | Commit-pinned source for the unchanged upstream requirements and examples linked below. |
-| `trello-mcp` current validation base | [`d7c22c78223b60ccabe269ae3af2415957fed861`](https://github.com/enthouan/trello-mcp/commit/d7c22c78223b60ccabe269ae3af2415957fed861) | Current main after rebasing the issue #60 documentation work; package version `1.0.3`. |
+| `trello-mcp` October validation base | [`d7c22c78223b60ccabe269ae3af2415957fed861`](https://github.com/enthouan/trello-mcp/commit/d7c22c78223b60ccabe269ae3af2415957fed861) | The October #60 documentation refresh used package version `1.0.3`. |
 | `trello-mcp` initial validation head | [`4dce72213740d56ab00ee2b7dea60362431efeb9`](https://github.com/enthouan/trello-mcp/commit/4dce72213740d56ab00ee2b7dea60362431efeb9) | Repository head used for the August results. |
-| `trello-mcp` submission source pin | [`d7c22c78223b60ccabe269ae3af2415957fed861`](https://github.com/enthouan/trello-mcp/commit/d7c22c78223b60ccabe269ae3af2415957fed861) | Refreshed #62 candidate: merged `v1.0.3` source with the transport-aware health check; not an unmerged implementation branch. |
+| `trello-mcp` submission source pin | [`f84660117da89c5868271c4241ce82c6b98caa1b`](https://github.com/enthouan/trello-mcp/commit/f84660117da89c5868271c4241ce82c6b98caa1b) | Docker PR #5625 selects the released `v1.0.5` source. |
 | `trello-mcp` historical validation pin | [`17679f1484e8e255e745dc9a291b9cd587f7a44f`](https://github.com/enthouan/trello-mcp/commit/17679f1484e8e255e745dc9a291b9cd587f7a44f) | Exact source used for the August and October 8 validation evidence below. |
 | Docker MCP Gateway `v0.43.3` | [`8b5d526aef123f49aae07fe95036109c315177b3`](https://github.com/docker/mcp-gateway/tree/8b5d526aef123f49aae07fe95036109c315177b3) | Installed plugin used for the August results. |
 | Docker MCP Gateway `v0.44.1` | [`a34df45d4ec0e941a9853ad768c4f6cd818966b3`](https://github.com/docker/mcp-gateway/tree/a34df45d4ec0e941a9853ad768c4f6cd818966b3) | Installed plugin for the October refresh. |
@@ -84,10 +95,12 @@ artifact. It also gives the upstream task an immutable, remotely fetchable
 revision for the acceptance check. Issue #62 must refresh the source pin
 immediately before opening the external submission.
 
-That submission refresh selected merged `v1.0.3` source
-`d7c22c78223b60ccabe269ae3af2415957fed861` on 2026-10-11. The generated
-76-tool fallback is unchanged. Only `source.commit` changes in the submission
-metadata; the initial environment, secret, host, and volume surface stays fixed.
+The October submission selected merged `v1.0.3` source
+`d7c22c78223b60ccabe269ae3af2415957fed861` on 2026-10-11. The November refresh moved
+to `v1.0.5` with updated descriptions or argument metadata for 13 of the
+76 tools. The fallback matches the [released tool list](https://github.com/enthouan/trello-mcp/blob/v1.0.5/servers/trello-mcp/tools.json)
+and describes 268 arguments. The environment, secrets, host and volume
+settings stayed the same.
 
 The selected icon is `https://trello-mcp.com/favicon.svg`. A read-only check on
 2026-08-23 returned HTTP 200 with `Content-Type: image/svg+xml` and a 341-byte
@@ -203,7 +216,7 @@ allowlisted hosts, secrets, user parameters, and volumes
 | Description | Concisely describe board, list, card, and workspace workflows and state that this is an independent community integration |
 | Icon | `https://trello-mcp.com/favicon.svg`; verified as a retrievable 341-byte SVG that matches the checked-in first-party asset |
 | `source.project` | `https://github.com/enthouan/trello-mcp` |
-| `source.commit` | `d7c22c78223b60ccabe269ae3af2415957fed861`, the merged `v1.0.3` source selected for #62 on 2026-10-11 ([source pinning][registry-source-pinning], [pin validator][registry-pin-validator]) |
+| `source.commit` | `f84660117da89c5868271c4241ce82c6b98caa1b`, the released `v1.0.5` source selected for #62 ([source pinning][registry-source-pinning], [pin validator][registry-pin-validator]) |
 | `source.dockerfile` | `Dockerfile`; this is the root default, but recording it explicitly makes the selected build input clear |
 | Fixed runtime environment | `TRANSPORT=stdio` and `LOG_LEVEL=info` in `run.env` |
 | Secrets | `TRELLO_API_KEY` and `TRELLO_TOKEN`, each represented as a required registry secret with a valid dotted name such as `trello-mcp.api_key` and `trello-mcp.token` |
@@ -642,12 +655,13 @@ preserved. Gateway and live calls were not repeated for this metadata-only fix.
 
 The focused upstream submission is open as
 [Docker MCP Registry PR #5625](https://github.com/docker/mcp-registry/pull/5625),
-with exactly `server.yaml` and `tools.json`, at head
-`d522870aeb6a467e12c154ec3fe495d1a0a1a673`. It targets the audited Registry
-base `49b643ce`. The PR discloses all deferred checks and leaves the reviewer
-credential-sharing checkbox unchecked. Initial validation and security-review
-workflows report `action_required`, awaiting upstream approval for the fork;
-they have not passed. Opening it is not acceptance or publication.
+with exactly `server.yaml` and `tools.json` at
+`176ca8c760c7b3079ad034839d38823ac1f8cff8`. The PR records the November 24
+validation, image build, catalog generation, unit tests and offline
+discovery for `v1.0.5`. The October results above cover the earlier
+`v1.0.3` submission at `d522870aeb6a467e12c154ec3fe495d1a0a1a673`.
+Docker's checks and acceptance are pending. The reviewer credential-sharing
+checkbox remains unchecked.
 
 Release `v1.0.3` already publishes to the separate official MCP Registry and
 provides per-platform SPDX SBOM and BuildKit provenance for the GHCR image
