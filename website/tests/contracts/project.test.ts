@@ -101,6 +101,7 @@ describe("website package and command boundaries", () => {
       expect(runtimePackages).not.toHaveProperty(packageName);
     }
     expect(rootPackage.devDependencies).toMatchObject({
+      "@biomejs/biome": pinnedVersion,
       "@playwright/test": pinnedVersion,
       parse5: pinnedVersion,
       typescript: expect.stringMatching(/^7\.\d+\.\d+$/),
@@ -108,6 +109,15 @@ describe("website package and command boundaries", () => {
     });
     expect(rootPackage.devDependencies["@vitest/coverage-v8"]).toBe(
       rootPackage.devDependencies.vitest,
+    );
+    const biomeVersion = rootPackage.devDependencies["@biomejs/biome"];
+    expect(
+      JSON.parse(await source(repositoryFile("biome.json"))),
+    ).toMatchObject({
+      $schema: `https://biomejs.dev/schemas/${biomeVersion}/schema.json`,
+    });
+    expect(await source(repositoryFile("AGENTS.md"))).toContain(
+      `\`@biomejs/biome@${biomeVersion}\``,
     );
     expect(websiteReadme).toMatch(
       /The `"private": true` setting in `website\/package\.json` prevents accidental\s+registry publication/,
