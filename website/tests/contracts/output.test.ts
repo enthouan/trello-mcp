@@ -1,6 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { REPOSITORY_URL } from "../../src/data/repository.js";
+import { LIGHTHOUSE_ROUTES, VISUAL_ROUTES } from "../../src/data/routes.js";
 import {
   CANONICAL_WEBSITE_ORIGIN,
   CANONICAL_WEBSITE_URL,
@@ -28,6 +30,58 @@ import {
 } from "./html.js";
 
 describe("production route contracts", () => {
+  it("accounts for every built HTML file and explicitly covers representative routes", async () => {
+    const files = await readdir(new URL("../../dist/", import.meta.url), {
+      recursive: true,
+    });
+    const html = files
+      .filter((path) => path.endsWith(".html"))
+      .map((path) => path.replaceAll("\\", "/"));
+    const documents = PUBLIC_ROUTES.filter((route) => route !== "/404.html");
+    expect([...documents].sort()).toEqual(
+      Object.keys(PUBLIC_DOCUMENT_METADATA).sort(),
+    );
+    expect(html.sort()).toEqual(
+      [
+        ...documents.map((route) => `${route.slice(1)}index.html`),
+        ...LEGACY_REDIRECTS.map(([route]) => `${route.slice(1)}/index.html`),
+        "404.html",
+      ].sort(),
+    );
+    expect(LIGHTHOUSE_ROUTES.map(({ path }) => path)).toEqual([
+      "/",
+      "/getting-started/",
+      "/guides/how-it-works/",
+      "/reference/tools/",
+    ]);
+    expect(new Set(VISUAL_ROUTES.map(({ name }) => name)).size).toBe(
+      VISUAL_ROUTES.length,
+    );
+  });
+
+  it("keeps release note links on canonical pages with existing fragment targets", async () => {
+    const changelog = await readFile(
+      new URL("../../../CHANGELOG.md", import.meta.url),
+      "utf8",
+    );
+    const links = [
+      ...changelog.matchAll(/\]\((https:\/\/trello-mcp\.com\/[^)]+)\)/g),
+    ];
+    expect(links.length).toBeGreaterThan(0);
+    for (const [, href] of links) {
+      const url = new URL(required(href, "release guide URL"));
+      expect(Object.keys(PUBLIC_DOCUMENT_METADATA), href).toContain(
+        url.pathname,
+      );
+      if (!url.hash) continue;
+      const { document } = await readRoute(url.pathname);
+      expect(
+        findById(document, decodeURIComponent(url.hash.slice(1))),
+        href,
+      ).toHaveLength(1);
+    }
+  });
+
   for (const route of PUBLIC_ROUTES) {
     it(`${route} is generated with the public shell`, async () => {
       const { document, source } = await readRoute(route);
@@ -44,6 +98,21 @@ describe("production route contracts", () => {
       expect(normalizedText(document)).toContain(FOOTER_ATTRIBUTION);
       expect(normalizedText(document)).toContain(FOOTER_DISCLAIMER);
 
+      expect(linkHref(document, "icon")).toEqual([
+        "/favicon.svg?v=full-bleed-split-card",
+      ]);
+      const touchIcons = findByAttribute(
+        document,
+        "link",
+        "rel",
+        "apple-touch-icon",
+      );
+      expect(touchIcons).toHaveLength(1);
+      const touchIcon = required(touchIcons[0], "apple-touch-icon");
+      expect(touchIcon.parentNode?.nodeName).toBe("head");
+      expect(attribute(touchIcon, "sizes")).toBe("180x180");
+      expect(attribute(touchIcon, "href")).toBe("/apple-touch-icon.png");
+
       const runtimeAssets = elements(document, (element) =>
         ["img", "script", "source"].includes(element.tagName),
       )
@@ -57,6 +126,9 @@ describe("production route contracts", () => {
       ).toEqual([]);
 
       if (route === "/404.html") return;
+      expect(metadataContent(document, "name", "robots")).toEqual([
+        "index, follow",
+      ]);
       const metadata = PUBLIC_DOCUMENT_METADATA[route];
       const titles = elements(
         document,
@@ -204,25 +276,18 @@ describe("SEO and machine-readable publication output", () => {
     const sitemap = await readDist("sitemap-0.xml");
     const llms = await readDist("llms.txt");
 
-    expect(robots.trimEnd().split("\n").slice(0, 2)).toEqual([
-      "User-agent: *",
-      "Allow: /",
+    expect(robots.trim()).toBe(
+      `User-agent: *\nAllow: /\n\nSitemap: ${CANONICAL_WEBSITE_URL}sitemap-index.xml`,
+    );
+    const locations = (xml: string) =>
+      [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]).sort();
+    const expected = PUBLIC_ROUTES.filter((route) => route !== "/404.html")
+      .map((route) => new URL(route, CANONICAL_WEBSITE_URL).href)
+      .sort();
+    expect(locations(sitemapIndex)).toEqual([
+      `${CANONICAL_WEBSITE_URL}sitemap-0.xml`,
     ]);
-    expect(robots).not.toContain("Disallow:");
-    expect(robots.match(/^Sitemap: /gm)).toHaveLength(1);
-    expect(robots).toContain(`${CANONICAL_WEBSITE_URL}sitemap-index.xml`);
-    expect(sitemapIndex).toContain(`${CANONICAL_WEBSITE_URL}sitemap-0.xml`);
-
-    const documentLocations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
-      (match) => new URL(match[1] ?? "http://invalid.invalid/"),
-    );
-    expect(new Set(documentLocations.map(({ href }) => href)).size).toBe(
-      documentLocations.length,
-    );
-    expect(documentLocations.map(({ pathname }) => pathname).sort()).toEqual(
-      Object.keys(PUBLIC_DOCUMENT_METADATA).sort(),
-    );
-    expect(sitemap).not.toContain("/404");
+    expect(locations(sitemap)).toEqual(expected);
 
     expect(llms).toContain("# trello-mcp");
     expect(llms).toContain(`\n${DISCLAIMER}\n`);
@@ -230,9 +295,14 @@ describe("SEO and machine-readable publication output", () => {
     expect(llms).toContain(
       `- [Official Trello MCP](https://trello.com/mcp), hosted at ${OFFICIAL_ENDPOINT}`,
     );
-    for (const route of Object.keys(PUBLIC_DOCUMENT_METADATA)) {
-      expect(llms).toContain(`${CANONICAL_WEBSITE_URL}${route.slice(1)}`);
-    }
+    const documentation = required(
+      llms.split("## Documentation\n")[1]?.split("\n## Source")[0],
+      "llms.txt documentation",
+    );
+    const links = [...documentation.matchAll(/^- \[[^\]]+\]\(([^)]+)\)/gm)].map(
+      (match) => match[1],
+    );
+    expect(links.sort()).toEqual(expected);
     expect(llms).not.toMatch(/\]\(\//);
     expect(llms).not.toContain("undefined");
     expect(llms.toLowerCase()).not.toMatch(
@@ -276,6 +346,20 @@ describe("Cloudflare-static publication contracts", () => {
 });
 
 describe("production asset safety", () => {
+  it("ships a full-size Apple touch icon with transparent corners", async () => {
+    const icon = sharp(await readDistBuffer("apple-touch-icon.png"));
+    expect(await icon.metadata()).toMatchObject({
+      format: "png",
+      width: 180,
+      height: 180,
+      hasAlpha: true,
+    });
+
+    const alpha = await icon.extractChannel("alpha").raw().toBuffer();
+    expect(alpha[0]).toBe(0);
+    expect(alpha[90]).toBe(255);
+  });
+
   it("ships the local project mark and accessible request-flow diagram", async () => {
     const favicon = await readDist("favicon.svg");
     const requestFlow = await readDist("request-flow.svg");
@@ -308,7 +392,7 @@ describe("production asset safety", () => {
     expect(css).not.toMatch(/url\(["']?https?:/);
     for (const name of [
       "claude",
-      "evidence",
+      "compatibility",
       "inspector",
       "openai",
       "opencode",

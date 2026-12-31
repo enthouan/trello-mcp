@@ -12,7 +12,7 @@ export const prerender = true;
 
 const CLIENT_ICONS = {
   claude: faClaude,
-  evidence: faClipboardCheck,
+  compatibility: faClipboardCheck,
   inspector: faMagnifyingGlass,
   openai: faOpenai,
   opencode: faRobot,

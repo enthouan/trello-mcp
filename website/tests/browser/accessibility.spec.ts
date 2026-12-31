@@ -36,9 +36,9 @@ test("dark theme meets color contrast across every public route", async ({
   }
 });
 
-for (const { platform, shortcut } of [
-  { platform: "Linux x86_64", shortcut: "Control+K" },
-  { platform: "MacIntel", shortcut: "Meta+K" },
+for (const { platform, shortcut, label } of [
+  { platform: "Linux x86_64", shortcut: "Control+K", label: "Search Ctrl K" },
+  { platform: "MacIntel", shortcut: "Meta+K", label: "Search ⌘ K" },
 ]) {
   test(`search label includes its visible shortcut on ${platform}`, async ({
     page,
@@ -50,6 +50,8 @@ for (const { platform, shortcut } of [
 
     const searchButton = page.locator("button[data-open-modal]");
     await expect(searchButton).toHaveAttribute("aria-keyshortcuts", shortcut);
+    await expect(searchButton).toHaveText(label, { useInnerText: true });
+    await expect(searchButton).toHaveAccessibleName(label);
     const accessibility = await new AxeBuilder({ page })
       .include("site-search")
       .withRules(["label-content-name-mismatch"])

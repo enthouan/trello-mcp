@@ -26,6 +26,31 @@ corepack pnpm docs:check
 
 Do not hand-edit generated documentation mirrors.
 
+## Routes and browser coverage
+
+Add each documentation slug, sidebar label and coverage level to `src/data/routes.ts`.
+The order controls sidebar links and pagination. Home and the error document intentionally
+stay outside the sidebar. Keep independent titles and descriptions in `tests/support/site.ts`.
+The output contracts compare the complete built HTML tree (including redirect fallbacks
+and `404.html`) with the inventory. Only canonical document URLs belong in the sitemap
+and the documentation section of `llms.txt`.
+
+- `standard` covers metadata, links, fragments, dark contrast and responsive reflow.
+- `smoke` adds landmark, image, browser error and axe checks.
+- `visual` adds the existing desktop and mobile screenshots in both themes.
+- `lighthouse` includes all of the above plus performance and quality budgets.
+
+Keep public paths and fragment IDs stable. Use a `legacy-anchor` span beside the replacement
+section when a linked heading changes. If a page moves, add a direct permanent redirect in
+`public/_redirects`, an Astro fallback in `astro.config.mjs` and an independent expectation in
+`tests/support/site.ts`. Update internal links and check the destination fragments, including
+those linked from `CHANGELOG.md`.
+
+Tool cards use the registered schemas and annotations. Maintain the short result summaries
+in `src/data/tool-catalog.ts` and check representative responses with offline handler fixtures.
+The catalog accepts `q`, `category` and `behavior` in the URL. The `write` filter includes
+both additive and potentially destructive tools. Only the unfiltered URL is canonical.
+
 ## Build and check
 
 Run the website checks from the repository root:

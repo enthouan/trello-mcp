@@ -1,0 +1,53 @@
+name: Dependabot Policy
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  policy:
+    if: >-
+      github.repository == 'enthouan/trello-mcp' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch verified Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ github.token }}
+
+      # fetch-metadata reads the first PR commit. Bind its classification to
+      # the triggering head and reject groups with an unclassified member.
+      - name: Classify the exact Dependabot head
+        id: classify
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEPENDENCIES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          set -euo pipefail
+          commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=2")
+          if jq -e --arg sha "$HEAD_SHA" 'length == 1 and .[0].sha == $sha and .[0].author.login == "dependabot[bot]" and .[0].commit.verification.verified == true' <<<"$commits" >/dev/null &&
+             jq -e 'type == "array" and length > 0 and all(.[]; .updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor")' <<<"$DEPENDENCIES" >/dev/null; then
+            echo 'eligible=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      # The coordinator reads this GitHub-owned step conclusion from this
+      # canonical workflow run on the exact PR head. No artifacts are shared.
+      - name: Eligible Dependabot head
+        if: steps.classify.outputs.eligible == 'true'
+        run: echo 'Verified patch or minor update.' >> "$GITHUB_STEP_SUMMARY"

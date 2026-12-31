@@ -6,9 +6,8 @@ community-maintained project, not an official Trello or Atlassian product.
 The Registry hosts metadata; GHCR hosts the executable image.
 
 Initial publication and observed production automation are tracked in
-[issue #225](https://github.com/enthouan/trello-mcp/issues/225). Docker MCP
-Registry [#62](https://github.com/enthouan/trello-mcp/issues/62) and Glama
-[#66](https://github.com/enthouan/trello-mcp/issues/66) are separate submissions.
+[issue #225](https://github.com/enthouan/trello-mcp/issues/225). Glama
+[#66](https://github.com/enthouan/trello-mcp/issues/66) is a separate submission.
 
 ## Image trust and verification
 
@@ -21,7 +20,6 @@ running an image; a successful metadata check alone cannot make that decision.
 | Artifact and publisher | Available guarantees and evidence | Consumer boundary |
 | --- | --- | --- |
 | Maintainer-built `ghcr.io/enthouan/trello-mcp` | Release builds explicitly enable `sbom: true` and `provenance: mode=max`. Stable releases verify both platforms and reuse existing exact images. v1.0.3 evidence is recorded below. | Anonymous metadata checks and digest pinning are available. Publisher signatures are not verified; plain Docker pulls do not enforce the project's metadata policy. |
-| Proposed Docker-built `mcp/trello-mcp` | Docker's [contribution guide](https://github.com/docker/mcp-registry/blob/49b643ce3fc73e6ee80bb962719b6e2990e3d397/CONTRIBUTING.md) describes Docker-controlled builds, signatures, SBOM/provenance, and security updates. | These remain expectations for this server until an accepted artifact is published and inspected. The [submission](https://github.com/docker/mcp-registry/pull/5625) is still open. A Docker rebuild need not share a GHCR digest even from the same source. |
 | Official MCP Registry entry `io.github.enthouan/trello-mcp` | The exact active metadata payload references the versioned GHCR image. GitHub OIDC authorizes publication in the Registry namespace. | The official Registry does not rebuild or sign the image. Registry OIDC login is not container signing; `registry:release verify` checks Registry metadata, not image signatures. |
 
 ### Verified GHCR artifact and limits
@@ -156,15 +154,12 @@ validation for this readiness work.
 
 **Decision: defer maintainer-controlled GHCR signing**, tracked by
 [#61](https://github.com/enthouan/trello-mcp/issues/61), with maintainers owning
-reconsideration. Existing SBOM/provenance production is retained. No additional
-generator, scanner, signing service, or long-lived key is required by the
-selected Docker-built submission. Signing GHCR would supply a separate
-maintainer identity; it would not satisfy Docker's managed signing policy.
+reconsideration. Existing SBOM/provenance production is retained.
 Operators requiring publisher authentication must not treat `image:verify` as
 satisfying that requirement. No permissive signature-verification workaround
 is part of this policy.
 
-Revisit before adopting the self-provided catalog fallback, or when a concrete
+Revisit this decision when a concrete
 GHCR consumer requires authenticated publisher identity. A separately reviewed
 and approved signing change must define keyless CI identity, an exact workflow
 and stable-tag ref policy, the GitHub Actions OIDC issuer, a pinned official
@@ -178,58 +173,6 @@ and [verification guide](https://docs.sigstore.dev/cosign/verifying/verify/)
 An authenticated index signature would transitively bind its referenced platform
 and attestation bytes through their hashes; it would not prove provenance claims
 true, an exhaustive SBOM, reproducible builds, or absence of vulnerabilities.
-
-### Docker-built verification after acceptance
-
-The Docker Registry contribution rules were refreshed at
-`49b643ce3fc73e6ee80bb962719b6e2990e3d397`. Docker's
-[FAQ](https://docs.docker.com/ai/mcp-catalog-and-toolkit/faqs/) describes build
-attestations, source provenance, and signed SBOMs (observed 2026-10-14 UTC).
-These are upstream statements, not observed trello-mcp guarantees or endorsement.
-[#62](https://github.com/enthouan/trello-mcp/issues/62) is blocked awaiting
-Docker confirmation and upstream workflow authorization; neither acceptance of
-new submissions nor a 24-hour publication deadline is assumed.
-
-At Gateway revision `a34df45d4ec0e941a9853ad768c4f6cd818966b3`, the
-[security policy](https://github.com/docker/mcp-gateway/blob/a34df45d4ec0e941a9853ad768c4f6cd818966b3/docs/security.md#image-verification)
-requires digest references and enables signature verification by default for
-Docker Hub's `mcp/` images. The
-[implementation](https://github.com/docker/mcp-gateway/blob/a34df45d4ec0e941a9853ad768c4f6cd818966b3/pkg/signatures/signatures.go)
-uses Docker's embedded public key, the separate `mcp/signatures` repository,
-and Rekor bundle verification. Third-party images outside that signing namespace
-are **not verified by this Gateway policy**; passing through that path is not a
-successful Docker signature verification. Re-audit the installed version and
-Docker's documented key distribution before checking a published artifact.
-
-The repository readiness work can merge now. **#61 remains open** and owns the
-following evidence; #62 owns acceptance and the deferred Desktop/Gateway checks
-transferred from closed-as-superseded #60. A readiness PR uses `Refs #61`.
-Transferring this artifact obligation or closing #61 requires an explicit owner
-decision recorded with the receiving issue and these acceptance criteria.
-
-- [ ] Confirm the accepted catalog record, `source.commit`, Dockerfile, image
-  repository, and publisher. The pending submission selects `mcp/trello-mcp`
-  from `d7c22c78223b60ccabe269ae3af2415957fed861`; record any accepted change.
-- [ ] Record the immutable Docker index and every runnable platform digest;
-  compare architectures, source/revision, configuration, and build metadata
-  against the accepted record, without assuming equality with GHCR.
-- [ ] Retrieve SBOM/provenance and verify descriptor/blob digests, subjects,
-  predicates, package inventory and scope, and source/build declarations.
-  Record missing or conflicting evidence as a failure, not an assumed benefit.
-- [ ] Verify the exact published digest using Docker's actual trust root and
-  signature location; retain the key source/fingerprint, signature subject,
-  bundle result, verifier/tool versions, exact successful commands, and date.
-  Distinguish a signature over the index from a separately signed SBOM.
-  Network or authentication failures are inconclusive failures, not absence.
-- [ ] Confirm the applicable Gateway policy is enabled for the selected image
-  and the verified digest is the one selected for use. Never use
-  `--verify-signatures=false` as a production recommendation or acceptance test;
-  earlier local-development exceptions remain dated historical evidence only.
-- [ ] Document observed rebuild and update behavior: Docker may rebuild pinned
-  source with changed base/dependency inputs; catalog source changes and image
-  rebuilds are separate events. Record catalog/profile changes and the operator
-  action that actually adopts a new digest, reverify it, and retain the previous
-  digest for rollback. An upstream update promise is not observed update behavior.
 
 GHCR exact releases remain immutable by project policy: reruns verify and reuse
 existing images, and conflicts fail. Main pushes update `latest` and the commit
@@ -358,7 +301,9 @@ pending runs; further arrivals are canceled when the queue is full. Release jobs
 never intentionally replace an existing exact release image. A main build publishes
 its commit image first. Once the build finishes, the image job checks the current
 remote main head immediately before assigning the built digest to `latest` and
-reads the alias back. A superseded build keeps its commit tag. Stable
+reads the alias back. Dependabot squash merges dispatch the exact mainline SHA.
+See [Dependabot merge and publishing recovery](dockerhub.md#dependabot-merge-and-publishing-recovery)
+for the dispatch and Docker Hub retry commands. A superseded build keeps its commit tag. Stable
 release retries repair the commit alias and the minor alias when the release
 still owns that minor line. Retry the newer release to repair a minor alias it
 owns, even when an older release's Registry publication remains outstanding.

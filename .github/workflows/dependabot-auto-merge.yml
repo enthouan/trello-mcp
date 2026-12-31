@@ -1,67 +1,63 @@
 name: Dependabot Auto-Merge
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main]
+  workflow_run:
+    workflows: [Dependabot Policy, Build and Test, Live Trello Smoke]
+    types: [completed]
+    branches: ["dependabot/**"]
 
-permissions:
-  contents: write
-  pull-requests: write
-
-concurrency:
-  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+permissions: {}
 
 jobs:
-  dependabot:
-    # This privileged pull_request_target workflow is intentionally limited to
-    # same-repository Dependabot PRs and never checks out or runs PR code.
+  merge:
     if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.draft == false
+      github.repository == 'enthouan/trello-mcp' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].number != null
+    # Every completion for this exact head checks all three workflows. A new
+    # head has its own group, and a queued success can reconcile earlier ones.
+    concurrency:
+      group: dependabot-merge-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      squash-sha: ${{ steps.merge.outputs.squash-sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # workflow_run github.sha is the trusted default branch revision.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Check the eligible head and squash through branch protection
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/dependabot-merge.ts
+
+  dispatch:
+    needs: merge
+    if: needs.merge.outputs.squash-sha != ''
+    permissions:
+      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fetch Dependabot metadata
-        id: dependabot-metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ github.token }}
-
-      # Patch and minor updates may opt into auto-merge, but branch protection
-      # remains the merge gate for required checks and conversations.
-      - name: Enable squash auto-merge for patch and minor updates
-        if: >-
-          steps.dependabot-metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.dependabot-metadata.outputs.update-type == 'version-update:semver-minor'
-        run: |
-          gh pr merge --auto --squash "$PR_URL"
-
-          {
-            echo "### Dependabot auto-merge"
-            echo
-            echo "Enabled squash auto-merge for ${UPDATE_TYPE}."
-            echo "Branch protection remains the merge gate."
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the confirmed squash revision
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          UPDATE_TYPE: ${{ steps.dependabot-metadata.outputs.update-type }}
-
-      # Major or unknown updates stay manual so dependency risk remains explicit.
-      - name: Leave major and unknown updates manual
-        if: >-
-          steps.dependabot-metadata.outputs.update-type != 'version-update:semver-patch' &&
-          steps.dependabot-metadata.outputs.update-type != 'version-update:semver-minor'
+          TARGET_SHA: ${{ needs.merge.outputs.squash-sha }}
         run: |
-          {
-            echo "### Dependabot auto-merge"
-            echo
-            echo "No auto-merge was enabled for ${UPDATE_TYPE:-unknown update type}."
-            echo "Major and unknown updates require manual review."
-          } >> "$GITHUB_STEP_SUMMARY"
-        env:
-          UPDATE_TYPE: ${{ steps.dependabot-metadata.outputs.update-type }}
+          set -euo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f push=true -f target_sha="$TARGET_SHA"

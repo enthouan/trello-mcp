@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { dockerHubStatus } from "../scripts/ghcr-main-order.js";
 import {
   MissingContent,
   PublicRegistry,
@@ -22,6 +23,7 @@ const hash = (bytes: Uint8Array) =>
 
 interface Options {
   version?: string;
+  indexVersion?: string;
   legacy?: boolean;
   emptyInventory?: boolean;
   minMode?: boolean;
@@ -161,7 +163,14 @@ function graph(
   const { digest } = put("manifests", indexType, {
     mediaType: indexType,
     schemaVersion: 2,
-    annotations: { [ownershipLabel]: serverName },
+    annotations: {
+      [ownershipLabel]: serverName,
+      ...(options.indexVersion && {
+        "org.opencontainers.image.version": options.indexVersion,
+        "org.opencontainers.image.revision": revision,
+        "org.opencontainers.image.source": `https://github.com/${repository}`,
+      }),
+    },
     manifests,
   });
   const bytes = objects.get(`manifests/${digest}`);
@@ -210,6 +219,63 @@ function graph(
     platforms,
   };
 }
+
+describe("Docker Hub preflight for an already promoted GHCR digest", () => {
+  const env = (digest: string) => ({
+    GITHUB_REPOSITORY: repository,
+    BUILD_REVISION: revision,
+    IMAGE_DIGEST: digest,
+  });
+
+  it.each([`sha-${revision}`, "latest"])(
+    "verifies a main index labeled %s with latest platform labels, all attestations and blobs",
+    async (indexVersion) => {
+      const { registry, expected, request, objects } = graph({
+        indexVersion,
+        version: "latest",
+      });
+      await expect(
+        dockerHubStatus(env(expected.digest), registry),
+      ).resolves.toBe("complete");
+      const paths = request.mock.calls
+        .map(([url]) => String(url).split(`/v2/${repository}/`)[1])
+        .filter(Boolean);
+      expect(new Set(paths)).toEqual(new Set(objects.keys()));
+      expect(paths.at(-1)).toBe("manifests/latest");
+      expect(paths.filter((path) => path === "manifests/latest")).toHaveLength(
+        2,
+      );
+    },
+  );
+
+  it("allows the writer for tag drift and structured missing content anywhere in the graph", async () => {
+    const image = graph({ version: "latest" });
+    await expect(
+      dockerHubStatus(env(`sha256:${"f".repeat(64)}`), image.registry),
+    ).resolves.toBe("needs-copy");
+    for (const path of image.objects.keys()) {
+      const { registry, expected, objects } = graph({ version: "latest" });
+      objects.delete(path);
+      await expect(
+        dockerHubStatus(env(expected.digest), registry),
+      ).resolves.toBe("needs-copy");
+    }
+  });
+
+  it.each<Options>([
+    { mismatchedPlatform: true },
+    { wrongSubject: true },
+    { sizeOffset: 1 },
+  ])(
+    "fails closed on a matching tag with invalid identity, attestation or content %o",
+    async (invalid) => {
+      const { registry, expected } = graph({ version: "latest", ...invalid });
+      await expect(
+        dockerHubStatus(env(expected.digest), registry),
+      ).rejects.toThrow();
+    },
+  );
+});
 
 describe("anonymous registry content verification", () => {
   it.each(["ghcr.io", "docker.io"] as const)(

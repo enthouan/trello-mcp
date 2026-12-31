@@ -153,9 +153,9 @@ list covers the entire selection, a connected server intentionally returns an
 empty `tools/list`. At the default log level its startup record shows
 `"tool_count":0` and `"tools":[]`. If you expected tools, confirm the client launched the
 current build, then reload the client and request its tool list again.
-The expected surface and dated client evidence are documented
-in [MCP Client Compatibility](mcp-client-compatibility.md). Some clients group
-or hide tools until the server is enabled for the current workspace.
+Some clients group tools or hide them until the server is enabled for the
+current workspace. Check the [client-specific requirements](mcp-client-compatibility.md)
+and compare the visible names with the [tool catalog](../README.md#tool-catalog).
 
 ## Streamable HTTP
 

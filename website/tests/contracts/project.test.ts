@@ -78,7 +78,10 @@ describe("website package and command boundaries", () => {
     expect(workspaceConfig).toMatchObject({
       packages: ["website"],
       overrides: {
-        "fast-uri@>=3.0.0 <3.1.8": "3.1.8",
+        "@hono/node-server@>=2.0.0 <2.1.11": "2.1.11",
+        "cross-spawn@>=7.0.0 <7.1.2": "7.1.2",
+        "fast-uri@>=3.0.0 <3.1.9": "3.1.9",
+        "hono@>=4.0.0 <4.13.26": "4.13.27",
         "qs@>=2.2.5 <6.16.0": "6.16.0",
       },
       allowUnusedPatches: true,
@@ -101,6 +104,7 @@ describe("website package and command boundaries", () => {
       expect(runtimePackages).not.toHaveProperty(packageName);
     }
     expect(rootPackage.devDependencies).toMatchObject({
+      "@biomejs/biome": pinnedVersion,
       "@playwright/test": pinnedVersion,
       parse5: pinnedVersion,
       typescript: expect.stringMatching(/^7\.\d+\.\d+$/),
@@ -108,6 +112,15 @@ describe("website package and command boundaries", () => {
     });
     expect(rootPackage.devDependencies["@vitest/coverage-v8"]).toBe(
       rootPackage.devDependencies.vitest,
+    );
+    const biomeVersion = rootPackage.devDependencies["@biomejs/biome"];
+    expect(
+      JSON.parse(await source(repositoryFile("biome.json"))),
+    ).toMatchObject({
+      $schema: `https://biomejs.dev/schemas/${biomeVersion}/schema.json`,
+    });
+    expect(await source(repositoryFile("AGENTS.md"))).toContain(
+      `\`@biomejs/biome@${biomeVersion}\``,
     );
     expect(websiteReadme).toMatch(
       /The `"private": true` setting in `website\/package\.json` prevents accidental\s+registry publication/,

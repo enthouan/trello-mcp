@@ -155,10 +155,8 @@ Keep the Trello rate-limit and retry values at their defaults unless logs show `
 
 For repeatable deployments, select a release and pin its verified index digest.
 See [image trust and read-only verification](docs/mcp-registry.md#image-trust-and-verification)
-for SBOM/provenance inspection, the GHCR signing policy, and the separate
-Docker-built catalog path. Metadata integrity checks do not authenticate a
-publisher. The table lists GHCR tags.
-
+for SBOM/provenance inspection and the GHCR signing policy. Metadata integrity
+checks do not authenticate a publisher. The table lists GHCR tags.
 | Tag | Use case |
 | --- | --- |
 | `latest` | Follows the current `main` branch build. Use it when you intentionally want the newest main-branch image. |
@@ -228,10 +226,7 @@ Choose the transport by where the server runs:
 The [Set up your MCP client guide](docs/client-setup.md) has current, sanitized
 examples for Claude Desktop, Claude Code, Codex CLI, VS Code, OpenCode, MCP
 Inspector, and other manual clients. It also covers restart
-requirements, HTTP bearer support, secret handling, and tested limitations.
-
-For dated client versions and evidence, see
-[MCP Client Compatibility](docs/mcp-client-compatibility.md).
+requirements, HTTP bearer support and secret handling.
 
 ### 4. Verify
 
@@ -265,9 +260,8 @@ selection and client-specific configuration. Keep Trello credentials in the
 `/mcp` endpoint and, when `MCP_AUTH_TOKEN` is enabled, a supported bearer-header
 configuration.
 
-The [compatibility record](docs/mcp-client-compatibility.md) distinguishes an
-official-doc review from a real client connection, tool discovery, and an actual
-Trello workflow.
+Check [MCP client compatibility](docs/mcp-client-compatibility.md) for launch
+requirements, client-specific limitations and safe discovery with `tools/list`.
 
 ## Environment
 

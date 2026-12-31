@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
+import { z } from "zod";
 import { copyImage, git, report } from "./dockerhub.js";
 import { confirmPublishedTag } from "./lib/dockerhub-policy.js";
 import {
@@ -32,17 +33,29 @@ export async function publishMainLatest(
   const digest = imageVerificationInput.shape.digest.parse(
     env.RELEASE_IMAGE_DIGEST,
   );
+  // Run trusted publisher code at the caller's revision. The image can belong
+  // to an earlier main commit when another merge precedes an explicit dispatch.
+  const dispatch =
+    env.GITHUB_EVENT_NAME === "workflow_dispatch"
+      ? z
+          .object({
+            push: z.literal("true"),
+            target_sha: z.string().optional(),
+          })
+          .parse(JSON.parse(env.RELEASE_DISPATCH_INPUTS ?? "null"))
+      : undefined;
+  const target = dispatch?.target_sha || env.GITHUB_SHA;
   assert(
     env.GITHUB_ACTIONS === "true" &&
       env.GITHUB_REPOSITORY === repository &&
       env.GITHUB_REF === mainRef &&
-      (env.GITHUB_EVENT_NAME === "push" ||
-        env.GITHUB_EVENT_NAME === "workflow_dispatch") &&
+      env.GITHUB_REF_PROTECTED === "true" &&
+      (env.GITHUB_EVENT_NAME === "push" || dispatch !== undefined) &&
       env.GITHUB_WORKFLOW_REF ===
         `${repository}/.github/workflows/release.yml@${mainRef}` &&
-      env.GITHUB_SHA === revision &&
-      deps.git(["rev-parse", "HEAD"]) === revision,
-    "Expected the upstream Release workflow on the checked-out main commit",
+      target === revision &&
+      deps.git(["rev-parse", "HEAD"]) === env.GITHUB_SHA,
+    "Expected the upstream Release checkout on protected main and its published revision",
   );
   const identity = { version: "latest", revision, digest };
   const assertCurrent = async () => {

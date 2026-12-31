@@ -30,7 +30,6 @@ import {
   CardGrid,
   LinkButton,
   LinkCard,
-  Steps,
 } from '@astrojs/starlight/components';
 import ToolCatalogPreview from '../../components/ToolCatalogPreview.astro';
 import { CATEGORY_COUNT } from '../../data/tool-catalog.js';
@@ -43,30 +42,73 @@ import { TOOL_COUNT } from '../../data/tool-catalog.js';
 </Aside>
 
 <CardGrid>
-  <Card title={`${TOOL_COUNT} catalog-backed tools`} icon="puzzle">
-    Boards, lists, cards, checklists, labels, members, comments, attachments, custom fields, and
-    search share one catalog generated from the server's runtime definitions.
+  <Card title={`Explore ${TOOL_COUNT} Trello tools`} icon="puzzle">
+    Find a card, review a checklist or follow activity on a board.
+    [Browse the tool catalog](/reference/tools/) to see what each call can change.
+  </Card>
+  <Card title="Choose where to run it" icon="laptop">
+    [Local stdio](/getting-started/stdio/) opens no network listener.
+    [Docker Compose](/getting-started/docker/) publishes HTTP to loopback and requires a bearer token by default.
+  </Card>
+  <Card title="Keep credentials private" icon="padlock">
+    Set `TRELLO_API_KEY` and `TRELLO_TOKEN` on the server. Keep them out of prompts.
+    Read [Security & Data](/guides/security/) before sharing a server.
+  </Card>
+  <Card title="Start with a read" icon="approve-check-circle">
+    Ask your client to call [auth_whoami](/reference/tools/#auth_whoami) to confirm the Trello account.
+    You can [limit the available tools](/reference/configuration/#tool-selection) before you connect.
+  </Card>
+</CardGrid>
 
-    <a href="/reference/tools/">See all {TOOL_COUNT} tools</a>
+## Pick your MCP client
 
-  </Card>
-  <Card title="Choose your trust boundary" icon="laptop">
-    Use local stdio with no network listener, or the documented Docker Compose path with
-    Streamable HTTP published to loopback. Wider HTTP access must be deliberate and protected.
-  </Card>
-  <Card title="Trello secrets stay out of prompts" icon="padlock">
-    The server reads `TRELLO_API_KEY` and `TRELLO_TOKEN` from its environment and uses them only for
-    authenticated Trello API requests. HTTP clients can use a separate `MCP_AUTH_TOKEN`.
-  </Card>
-  <Card title="Archive before delete" icon="approve-check-circle">
-    Cards and lists have reversible archive controls. Tool guidance marks permanent card and label
-    deletion as explicit-only; MCP client approval remains the enforcement boundary.
-  </Card>
+[Create your Trello API key and token](/getting-started/trello-api-key/), then follow the [client setup guide](/getting-started/clients/) or jump to your configuration.
+
+<CardGrid>
+  <LinkCard
+    title="Codex"
+    description="Set up a local command or HTTP URL in config.toml."
+    href="/getting-started/clients/#codex"
+    data-client-icon="openai"
+  />
+  <LinkCard
+    title="Claude Code"
+    description="Use environment references in a project’s .mcp.json."
+    href="/getting-started/clients/#claude-code"
+    data-client-icon="claude"
+  />
+  <LinkCard
+    title="Claude Desktop"
+    description="Launch a local stdio server from your desktop configuration."
+    href="/getting-started/clients/#claude-desktop"
+    data-client-icon="claude"
+  />
+  <LinkCard
+    title="VS Code"
+    description="Configure password prompts for stdio or HTTP."
+    href="/getting-started/clients/#vs-code"
+    data-client-icon="vscode"
+  />
+  <LinkCard
+    title="OpenCode"
+    description="Add a server to opencode.json and find its grouped tools."
+    href="/getting-started/clients/#opencode"
+    data-client-icon="opencode"
+  />
+  <LinkCard
+    title="Client compatibility"
+    description="Check transport requirements, limitations and discovery."
+    href="/getting-started/compatibility/"
+    data-client-icon="compatibility"
+  />
 </CardGrid>
 
 ## Let your MCP client create a Trello card for you
 
-This example creates one real card in an existing list in your connected Trello account. Your MCP client can discover the board and list IDs, so you only need to choose the destination and supply a card title.
+<Aside type="caution" title="Before approving a write">
+  This example creates a real card. Confirm the account, board, list and title in your client.
+  Use a disposable board for practice and archive the card afterwards.
+</Aside>
 
 ```text title="Card creation example prompt"
 Create a Trello card for me.
@@ -74,64 +116,9 @@ Ask which board, list, and title to use.
 Show the proposed card_create call and wait for my approval.
 ```
 
-<Steps>
-1. **Choose the destination.** The client uses the read-only `list_boards` and `board_lists` tools so you can choose an existing list without finding IDs yourself.
-
-2. **Review the proposed call.** Confirm that `card_create` has the intended `listId` and card `name`. It creates one persistent card.
-
-3. **Create the card.** Approve the write. If it was only a test, use `card_archive` instead of permanently deleting it.
-</Steps>
-
-## Pick your MCP client
-
-The setup guide keeps configuration review separate from successful connection, tool discovery, and live Trello calls. These labels reflect the dated [compatibility evidence](/getting-started/compatibility/); they are not inferred from similar clients.
-
-First time connecting? [Create your Trello API key and token](/getting-started/trello-api-key/) before configuring your client.
-
-<CardGrid>
-  <LinkCard
-    title="Codex"
-    description="Tested over local stdio and authenticated Streamable HTTP."
-    href="/getting-started/clients/#codex"
-    data-client-icon="openai"
-  />
-  <LinkCard
-    title="Claude Code"
-    description="Tested over local stdio and authenticated Streamable HTTP."
-    href="/getting-started/clients/#claude-code"
-    data-client-icon="claude"
-  />
-  <LinkCard
-    title="Claude Desktop"
-    description="Tested over local stdio."
-    href="/getting-started/clients/#claude-desktop"
-    data-client-icon="claude"
-  />
-  <LinkCard
-    title="VS Code"
-    description="Configuration reviewed for stdio and authenticated Streamable HTTP."
-    href="/getting-started/clients/#vs-code"
-    data-client-icon="vscode"
-  />
-  <LinkCard
-    title="OpenCode"
-    description="Configuration reviewed for stdio and authenticated Streamable HTTP."
-    href="/getting-started/clients/#opencode"
-    data-client-icon="opencode"
-  />
-  <LinkCard
-    title="All compatibility evidence"
-    description="See dated test scope, limitations, and live-validation status."
-    href="/getting-started/compatibility/"
-    data-client-icon="evidence"
-  />
-</CardGrid>
-
-Need another client or deployment route? Open the [complete client setup guide](/getting-started/clients/) or choose a [different deployment path](/getting-started/).
-
-<Aside type="caution" title="Before approving a write">
-  Use `auth_whoami` to confirm the connected Trello account. Discovery tools are read-only, but write tools make persistent changes in Trello. Confirm the target and intended change, and use a disposable board for trial mutations.
-</Aside>
+The client can find the destination with the read-only `list_boards` and `board_lists` tools.
+Review the `listId` and `name` before approving [card_create](/reference/tools/#card_create).
+Repeating the call can create a second card.
 
 ## Useful by design
 
@@ -181,9 +168,9 @@ Names, descriptions, inputs, and behavior come from the tool definitions used by
 
 Choose this community server when self-hosting, local stdio, an inspectable deployment, or broad Trello REST automation matters. Choose Trello's official MCP service when you prefer a Trello-hosted connection, OAuth consent, official support, and a workspace-scoped managed service.
 
-See the [full side-by-side comparison](/guides/faq/#which-trello-mcp-server-should-i-choose), last checked **August 10, 2026** against Trello's official MCP documentation.
+[Compare the two servers](/guides/faq/#which-trello-mcp-server-should-i-choose) for details on hosting, access and tool coverage.
 
-Naturally, the [public `trello-mcp` roadmap](https://trello.com/b/GnKmvuHz/trello-mcp-enthouan-trello-mcp) is itself a Trello board. Follow it to see what is planned, active, and shipped.
+Follow the [public `trello-mcp` roadmap](https://trello.com/b/GnKmvuHz/trello-mcp-enthouan-trello-mcp) to see planned and shipped changes.
 
 <CardGrid>
   <LinkCard
