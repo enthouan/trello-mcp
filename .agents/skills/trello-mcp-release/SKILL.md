@@ -48,7 +48,7 @@ available. A patch can share its milestone with future work.
 
 ## Prepare The Release PR
 
-Read the [shared release skill (v0.1.0)](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/SKILL.md) when preparing release notes or cutting a release.
+Read the [shared release skill (v0.1.1)](https://github.com/enthouan/skills-mcp/blob/v0.1.1/release/SKILL.md) when preparing release notes or cutting a release.
 
 Use a branch from `origin/main`, for example:
 

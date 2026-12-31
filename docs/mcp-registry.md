@@ -347,7 +347,7 @@ only when its other acceptance criteria and issues are also complete.
 
 ## Create the GitHub Release
 
-Use the [shared release example](https://github.com/enthouan/skills-mcp/blob/v0.1.0/release/references/release-notes-example.md)
+Use the [shared release example](https://github.com/enthouan/skills-mcp/blob/v0.1.1/release/references/release-notes-example.md)
 after the stable tag's image and official Registry checks pass. In Bash, set
 `version` (without `v`), `revision` (the full commit SHA), and `digest` (the GHCR
 index digest) from the verified tag run. Set `hub_status` to `verified` when the
