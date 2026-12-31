@@ -97,7 +97,9 @@ gh run rerun --repo enthouan/trello-mcp --job "$DOCKERHUB_JOB_ID"
 
 ### Validate the first hosted bot publication
 
-Hosted evidence for this change is pending. After rollout, observe one real eligible bot merge. Record the PR and head SHA, merge workflow run, squash SHA, dispatched Release run and publishing job URL. Check that the Release image job selected that squash SHA and record its verified digest. For an unobstructed check of `latest`, select a run whose digest still owns the alias. A newer publication can supersede an earlier verification sample.
+GitHub Actions [merged #287](https://github.com/enthouan/trello-mcp/pull/287) and [dispatched Release](https://github.com/enthouan/trello-mcp/actions/runs/53032763529) for the squash commit. The [Docker Hub job](https://github.com/enthouan/trello-mcp/actions/runs/53032763529/job/164213810639) verified the mirrored digest. [Issue #276](https://github.com/enthouan/trello-mcp/issues/276) records the matching index and platform digests.
+
+For a new check, select a Dependabot squash that still owns `latest`. Record the PR and head SHA, merge workflow run, squash SHA, dispatched Release run and publishing job URL. Check that the Release image job selected that squash SHA and record its verified digest. If a newer build owns `latest`, verify that build separately.
 
 With `sha` set to the full squash SHA and `expected` set to the complete `sha256:…` index digest reported by the successful image job, use an empty Docker configuration for anonymous reads. Check the raw index bytes, revision annotation and both published platform manifests on each registry.
 
