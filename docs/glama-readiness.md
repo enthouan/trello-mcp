@@ -63,7 +63,7 @@ including descriptions, nested input schemas and execution metadata, match local
 discovery from the pinned source. Initialization identifies `trello-mcp 1.0.4`,
 protocol `2025-11-25` and `tools.listChanged: true`. Runtime annotations and
 output schemas are absent, as in source. The catalog includes the disabled-by-default
-`card_attachment_upload`; the separate 76-tool Docker fallback is not this catalog.
+`card_attachment_upload`.
 
 Sorting object keys while preserving array order gives catalog SHA-256
 `b8c0d59a46852d018cabc5a0d9dc7d05ead6e179b4138435f082180e83638b40`.
@@ -176,9 +176,7 @@ All three initialize responses negotiated **2025-11-25**, server name
 `{"tools":{"listChanged":true}}`. Each `tools/list` completed in one page with
 no cursor, missing, duplicate or unexpected names. The probe follows pagination
 and rejects repeated cursors; tests exercise these paths. Attachment upload
-remained enumerated with the upload root unset. The 76-tool Docker Registry
-fallback intentionally excludes that tool and is not the expected Glama catalog.
-
+remained enumerated with the upload root unset.
 Both `resources/list` and `prompts/list` returned protocol **-32601
 MethodNotFound**. Neither capability is advertised. These are unsupported
 methods, not successful empty catalogs. The low-level client request records the

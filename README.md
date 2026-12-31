@@ -155,10 +155,8 @@ Keep the Trello rate-limit and retry values at their defaults unless logs show `
 
 For repeatable deployments, select a release and pin its verified index digest.
 See [image trust and read-only verification](docs/mcp-registry.md#image-trust-and-verification)
-for SBOM/provenance inspection, the GHCR signing policy, and the separate
-Docker-built catalog path. Metadata integrity checks do not authenticate a
-publisher. The table lists GHCR tags.
-
+for SBOM/provenance inspection and the GHCR signing policy. Metadata integrity
+checks do not authenticate a publisher. The table lists GHCR tags.
 | Tag | Use case |
 | --- | --- |
 | `latest` | Follows the current `main` branch build. Use it when you intentionally want the newest main-branch image. |
