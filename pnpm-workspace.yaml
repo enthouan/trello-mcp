@@ -1,10 +1,13 @@
 packages:
   - website
 overrides:
-  fast-uri@>=3.0.0 <3.1.8: 3.1.8
+  "@hono/node-server@>=2.0.0 <2.1.11": 2.1.11
+  cross-spawn@>=7.0.0 <7.1.2: 7.1.2
+  fast-uri@>=3.0.0 <3.1.9: 3.1.9
+  hono@>=4.0.0 <4.13.26: 4.13.27
   qs@>=2.2.5 <6.16.0: 6.16.0
 # Allow updates to replace patched versions; browser checks validate the replacement.
 allowUnusedPatches: true
 # Keep the search button name aligned with its visible label and shortcut.
 patchedDependencies:
-  "@astrojs/starlight@0.43.2": patches/@astrojs__starlight@0.43.2.patch
+  "@astrojs/starlight@0.43.3": patches/@astrojs__starlight@0.43.3.patch

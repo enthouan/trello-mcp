@@ -78,7 +78,10 @@ describe("website package and command boundaries", () => {
     expect(workspaceConfig).toMatchObject({
       packages: ["website"],
       overrides: {
-        "fast-uri@>=3.0.0 <3.1.8": "3.1.8",
+        "@hono/node-server@>=2.0.0 <2.1.11": "2.1.11",
+        "cross-spawn@>=7.0.0 <7.1.2": "7.1.2",
+        "fast-uri@>=3.0.0 <3.1.9": "3.1.9",
+        "hono@>=4.0.0 <4.13.26": "4.13.27",
         "qs@>=2.2.5 <6.16.0": "6.16.0",
       },
       allowUnusedPatches: true,
@@ -101,6 +104,7 @@ describe("website package and command boundaries", () => {
       expect(runtimePackages).not.toHaveProperty(packageName);
     }
     expect(rootPackage.devDependencies).toMatchObject({
+      "@biomejs/biome": pinnedVersion,
       "@playwright/test": pinnedVersion,
       parse5: pinnedVersion,
       typescript: expect.stringMatching(/^7\.\d+\.\d+$/),
@@ -108,6 +112,15 @@ describe("website package and command boundaries", () => {
     });
     expect(rootPackage.devDependencies["@vitest/coverage-v8"]).toBe(
       rootPackage.devDependencies.vitest,
+    );
+    const biomeVersion = rootPackage.devDependencies["@biomejs/biome"];
+    expect(
+      JSON.parse(await source(repositoryFile("biome.json"))),
+    ).toMatchObject({
+      $schema: `https://biomejs.dev/schemas/${biomeVersion}/schema.json`,
+    });
+    expect(await source(repositoryFile("AGENTS.md"))).toContain(
+      `\`@biomejs/biome@${biomeVersion}\``,
     );
     expect(websiteReadme).toMatch(
       /The `"private": true` setting in `website\/package\.json` prevents accidental\s+registry publication/,
@@ -185,21 +198,31 @@ describe("website package and command boundaries", () => {
     );
     const dockerignore = await source(repositoryFile(".dockerignore"));
 
+    const { jobs } = parse(workflow) as {
+      jobs: Record<"test" | "website", { steps: unknown[] }>;
+    };
+    for (const job of [jobs.test, jobs.website]) {
+      expect(job.steps).toContainEqual(
+        expect.objectContaining({
+          uses: expect.stringMatching(/^actions\/setup-node@[0-9a-f]{40}$/),
+          with: expect.objectContaining({
+            "node-version-file": ".nvmrc",
+            cache: "pnpm",
+          }),
+        }),
+      );
+    }
+    expect(jobs.website.steps).toContainEqual(
+      expect.objectContaining({
+        uses: expect.stringMatching(/^actions\/checkout@[0-9a-f]{40}$/),
+        with: expect.objectContaining({ "fetch-depth": 0 }),
+      }),
+    );
     expect(workflow).toContain("pnpm website:check");
-    expect(
-      workflow.match(
-        /actions\/setup-node@[0-9a-f]{40} # v7\.1\.0\n\s+with:\n\s+node-version-file: \.nvmrc\n\s+cache: pnpm/g,
-      ),
-    ).toHaveLength(2);
     expect(workflow).toContain(
       "pnpm exec playwright install --with-deps chromium webkit",
     );
     expect(workflow.match(/version: 10\.34\.1/g)).toHaveLength(2);
-    expect(
-      workflow.match(
-        /actions\/checkout@[0-9a-f]{40} # v7\.0\.1\n\s+with:\n\s+fetch-depth: 0/g,
-      ),
-    ).toHaveLength(1);
     expect(workflow).toMatch(
       /name: website-qa[\s\S]*website\/playwright-report\/[\s\S]*website\/test-results\/[\s\S]*retention-days: 14/,
     );

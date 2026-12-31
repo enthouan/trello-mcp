@@ -1,9 +1,5 @@
 export type ClientKey =
-  | "codex"
-  | "claude-code"
-  | "claude-desktop"
-  | "vscode"
-  | "opencode";
+  "codex" | "claude-code" | "claude-desktop" | "vscode" | "opencode";
 
 export type ClientIcon = "openai" | "claude" | "vscode" | "opencode";
 

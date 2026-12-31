@@ -14,7 +14,7 @@ description: Use when cutting, preparing, publishing, or verifying a trello-mcp 
 - In this repo, the normal release artifact is an annotated Git tag, GHCR images, an exact verified official MCP Registry entry, and a GitHub Release titled exactly `vX.Y.Z`.
 - Release tags should point at the current `origin/main` commit after the release prep PR has merged.
 - Keep secrets out of commits, logs, PR text, and release notes.
-- Follow [the official Registry release and recovery guide](../../../docs/mcp-registry.md). The Registry identity is `io.github.enthouan/trello-mcp`; Docker MCP Registry (#62) and Glama (#66) remain separate catalogs.
+- Follow [the official Registry release and recovery guide](../../../docs/mcp-registry.md). The Registry identity is `io.github.enthouan/trello-mcp`. Glama (#66) remains a separate catalog.
 - Never declare a release complete based only on static tests or publisher exit status. Require the exact active production Registry payload to match the release manifest.
 
 ## Refresh State

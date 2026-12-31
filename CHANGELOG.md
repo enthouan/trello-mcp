@@ -27,15 +27,17 @@ The `latest` tag tracks builds of `main`. [HTTP authentication and exposure](htt
 - Choose a client based on its transport support and setup requirements. The guide explains limitations for stdio and HTTP connections. ([MCP client compatibility](https://trello-mcp.com/getting-started/compatibility/) · [#278](https://github.com/enthouan/trello-mcp/pull/278))
 - Each exposed tool advertises four explicit MCP behavior hints for read-only, destructive, idempotent, and external-system behavior. The generated tool catalog shows the corresponding operation and repeat-behavior labels. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [#270](https://github.com/enthouan/trello-mcp/pull/270))
 - The Docker Hub publisher mirrors the verified GHCR `latest` index after a `main` build is published. Stable tag runs publish only their exact version on Docker Hub. ([Docker Compose](https://trello-mcp.com/getting-started/docker/#install-and-distribution) · [#269](https://github.com/enthouan/trello-mcp/pull/269))
-- Update development and website dependencies, including Vitest 5.1.2, Biome 2.6.9 and Astro 7.4.13. ([#260](https://github.com/enthouan/trello-mcp/pull/260))
+- Update development, website and CI dependencies, including Vitest 5.1.2, Biome 2.6.11, Astro 7.5.1 and `actions/setup-node` 7.2.0. ([#260](https://github.com/enthouan/trello-mcp/pull/260), [#274](https://github.com/enthouan/trello-mcp/pull/274), [#283](https://github.com/enthouan/trello-mcp/pull/283))
 
 ### Fixed
 
+- New iPhone Home Screen shortcuts use the round Trello MCP logo. ([#282](https://github.com/enthouan/trello-mcp/pull/282))
 - Calls to excluded or unknown tools return the top-level JSON-RPC error `-32602` (`Tool not found`). ([Tool selection](https://trello-mcp.com/reference/configuration/#tool-selection) · [#266](https://github.com/enthouan/trello-mcp/pull/266))
 - Eligible Dependabot auto-merges now trigger image publication so `latest` can pick up those updates. ([Automate container updates](https://trello-mcp.com/guides/operations/#automate-container-updates) · [#277](https://github.com/enthouan/trello-mcp/pull/277))
 
 ### Security
 
+- Update the MCP SDK’s production dependencies to `@hono/node-server` 2.1.11, `hono` 4.13.27, `cross-spawn` 7.1.2 and `fast-uri` 3.1.9. ([#279](https://github.com/enthouan/trello-mcp/pull/279))
 - Direct HTTP launches bind to loopback by default. A non-loopback bind requires a bearer token unless the operator explicitly enables unauthenticated exposure behind another access-control layer. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#261](https://github.com/enthouan/trello-mcp/pull/261))
 - HTTP MCP requests carrying a browser origin must use a loopback origin or one listed in `MCP_ALLOWED_ORIGINS`. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#261](https://github.com/enthouan/trello-mcp/pull/261))
 
