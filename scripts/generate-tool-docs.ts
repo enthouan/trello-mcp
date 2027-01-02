@@ -205,7 +205,7 @@ function replaceReadmeCatalog(readmeSource: string, table: string): string {
 
   const catalog = [
     toolsStartMarker,
-    `**${allTools.length} tools** are registered. Names, descriptions, key inputs, and behavior are generated from \`allTools\`.`,
+    `**${allTools.length} tools** are registered. Names, descriptions, key inputs, and behavior are generated from \`allTools\`. Each tool advertises an output schema and successful calls preserve formatted JSON text with validated structured content. Legacy clients receive one object-compatible \`result\` projection for non-object schema roots, including every \`board_field_get\` value.`,
     "",
     table,
     toolsEndMarker,
@@ -1119,12 +1119,13 @@ async function expectedFiles(): Promise<GeneratedFile[]> {
           "<summary>How to read behavior labels and results</summary>",
           "",
           "The **{CATEGORY_COUNT} categories** cover the built-in catalog. Names, descriptions, inputs and behavior come from the definitions the server registers. A server with [tool selection](/reference/configuration/#tool-selection) advertises only the names it accepts.",
+          "Every tool also advertises an output schema. Successful calls preserve formatted JSON text and include validated structured content. Legacy clients receive one object-compatible `result` projection for non-object schema roots, including every `board_field_get` value, even when that value is an object.",
           "",
           `**Read only** finds tools that leave Trello unchanged. **Writes data** includes both **${toolBehaviorLabels.additive}** tools, which add resources or associations, and **Potentially destructive** tools. The **${toolBehaviorLabels.destructive}** label covers updates, moves, clears and deletions. Tool descriptions flag permanent deletion.`,
           "",
           `Every tool interacts with Trello, including server-local uploads. For mutations, **${toolRepeatLabels.idempotent}** means an identical repeat is expected to leave Trello as the first call left it. **${toolRepeatLabels.mayChange}** also covers operations with uncertain repeat behavior. Follow your client's approval and retry policy for every tool.`,
           "",
-          "Select a tool name for its direct link. Expand **Inputs** for types, allowed values and defaults. **Result** summarizes what the tool returns. Available fields can depend on your request and Trello permissions.",
+          "Select a tool name for its direct link. Expand **Inputs** for types, allowed values and defaults. **Result** summarizes what the tool returns, and **Output schema** shows the accepted JSON root types. Available fields can depend on your request and Trello permissions.",
           "",
           "</details>",
           "",

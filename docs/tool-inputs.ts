@@ -54,7 +54,7 @@ export function describeToolInputs(tool: ToolDefinition) {
   // defaulted fields as required even though callers may omit them.
   const schema = z.toJSONSchema(tool.inputSchema, {
     io: "input",
-    target: "draft-7",
+    target: "draft-2020-12",
   });
   if (schema.type !== "object" || !schema.properties) {
     throw new Error(`Tool input schema is not an object: ${tool.name}`);

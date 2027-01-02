@@ -59,6 +59,7 @@ describe("runtime-backed tool catalog", () => {
       for (const tool of category.tools) {
         expect(tool.description).not.toBe("");
         expect(tool.result).not.toBe("");
+        expect(tool.outputSchemaRootTypes).not.toBe("");
         expect(tool.scope).not.toBe("");
         const runtime = required(runtimeTools.get(tool.name), tool.name);
         expect(tool.behavior).toEqual(
@@ -299,6 +300,7 @@ describe("runtime-backed tool catalog", () => {
         expect(row?.endsWith(` | ${cell} |`), tool.name).toBe(true);
         expect(normalizedText(card)).toContain(tool.description);
         expect(normalizedText(card)).toContain(tool.result);
+        expect(normalizedText(card)).toContain(tool.outputSchemaRootTypes);
         const details = required(
           elements(card, (element) => element.tagName === "details")[0],
           tool.name,

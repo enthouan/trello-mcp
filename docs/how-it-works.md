@@ -42,14 +42,20 @@ invocation:
 5. **Apply rate control.** A token bucket controls request pacing. If Trello
    returns HTTP `429`, the client retries with exponential backoff, bounded
    jitter, a maximum wait, and a configured total attempt count.
-6. **Parse the response.** Successful JSON from Trello is parsed with the Zod
-   schema configured for that tool. Most resource-returning tools validate an
-   expected structure; field-generic and mutation-acknowledgement endpoints use
-   intentionally permissive schemas and can return any decoded JSON value.
-7. **Return an MCP result.** Tool results remain JSON-serializable and are
-   returned as formatted JSON in MCP text content. Known validation,
+6. **Parse and validate the response.** Successful JSON from Trello is parsed
+   with the configured response schema. Each public tool also advertises an
+   output schema and validates the exact JSON-compatible handler value against
+   it before sending the result. Dynamic board fields and mutation
+   acknowledgements use deliberate schemas for their supported shapes.
+7. **Return an MCP result.** Successful calls preserve formatted JSON text and
+   include matching `structuredContent`. Modern clients receive arrays and
+   primitive values directly. Legacy clients receive one object-compatible
+   `{ "result": value }` projection for non-object schema roots, including
+   every `board_field_get` value even when the value is itself an object. The
+   text keeps its original JSON shape. Invalid output is returned as a fixed safe error with
+   `isError: true` and no structured content. Known validation,
    authentication, permission, not-found, rate-limit, and Trello API failures
-   are reported in the tool result with `isError: true`.
+   also report `isError: true`.
 8. **Record safe diagnostics.** Each invocation receives a request ID and tool
    logger with duration and error-type metadata. Tool failures use a fixed log
    message and retain only safe status and resource-type details. Logger
@@ -215,16 +221,19 @@ Validation happens on both sides of each tool handler:
 - Tool schemas describe and validate the structured inputs advertised to MCP
   clients. Some tools add relationship checks, such as requiring the value that
   corresponds to a selected custom-field type.
-- Most Trello response schemas validate a resource shape before a handler
-  returns data. A small set of field-generic and mutation-acknowledgement tools
-  deliberately accepts any decoded JSON response.
+- Trello response schemas validate resource shapes before handlers return data.
+  A few upstream decoders accept dynamic values or mutation acknowledgements,
+  then each tool's output schema checks the exact public shape before the MCP
+  result is sent. `board_field_get` allows defined scalar, null, preference and
+  label-name forms while preserving safe projected fields.
 
 The server translates expected failures into stable categories. Authentication
 errors recommend checking the configured credentials; permission and not-found
 errors distinguish resources that the token cannot access; persistent `429`
 responses become a rate-limit error. Network failures, non-JSON responses, and
-non-success Trello responses do not become successful tool results. Structural
-response checking depends on the schema configured by each tool.
+non-success Trello responses do not become successful tool results. The
+configured output schema validates final handler data, including responses
+whose upstream endpoint has a dynamic shape.
 
 Validation protects the protocol boundary, but it cannot decide whether a
 valid mutation matches the user's intent. A syntactically correct card ID and
@@ -252,8 +261,11 @@ succeeded.
 
 ## Results, logging, and safety boundaries
 
-- Tool results are plain JSON rendered into MCP text content. The MCP client is
-  responsible for presenting or interpreting that result for the user.
+- Every successful tool result is checked against its advertised output schema
+  and includes both its formatted JSON text and structured content. The MCP
+  client is responsible for presenting or interpreting that result for the
+  user. Protocol-era compatibility can wrap non-object structured values for
+  legacy clients while keeping the text in its original shape.
 - Trello data is not cached as a local board mirror. Read again when current
   state matters, especially after a write or when other members and automations
   may be active.

@@ -2,6 +2,11 @@ import { z } from "zod";
 
 export const TrelloIdSchema = z.string().min(1);
 
+// Trello's accepted URL strings can contain Unicode and spaces. Keep the
+// existing runtime URL check, while exposing a plain JSON Schema string so
+// clients do not reject values under a narrower URI format implementation.
+export const TrelloUrlSchema = z.string().url().pipe(z.string());
+
 export const TrelloMemberSchema = z
   .object({
     id: TrelloIdSchema,
@@ -35,8 +40,8 @@ export const TrelloSearchMemberSchema = z.object({
   username: z.string().nullable().optional(),
   fullName: z.string().nullable().optional(),
   initials: z.string().nullable().optional(),
-  avatarUrl: z.string().url().nullable().optional(),
-  url: z.string().url().optional(),
+  avatarUrl: TrelloUrlSchema.nullable().optional(),
+  url: TrelloUrlSchema.optional(),
 });
 
 export const TrelloOrganizationSchema = z
@@ -47,7 +52,7 @@ export const TrelloOrganizationSchema = z
     desc: z.string().optional(),
     dateLastActivity: z.string().nullable().optional(),
     idBoards: z.array(TrelloIdSchema).optional(),
-    url: z.string().url().optional(),
+    url: TrelloUrlSchema.optional(),
     website: z.string().nullable().optional(),
     prefs: z.record(z.string(), z.unknown()).optional(),
   })
@@ -101,8 +106,8 @@ export const TrelloBoardSchema = z
     desc: z.string().optional(),
     closed: z.boolean().optional(),
     idOrganization: TrelloIdSchema.nullable().optional(),
-    url: z.string().url().optional(),
-    shortUrl: z.string().url().optional(),
+    url: TrelloUrlSchema.optional(),
+    shortUrl: TrelloUrlSchema.optional(),
     dateLastActivity: z.string().nullable().optional(),
     prefs: TrelloBoardPreferencesSchema.optional(),
     labelNames: TrelloBoardLabelNamesSchema.optional(),
@@ -124,7 +129,7 @@ export const TrelloAttachmentSchema = z
   .object({
     id: TrelloIdSchema,
     name: z.string().nullable().optional(),
-    url: z.string().url().nullable().optional(),
+    url: TrelloUrlSchema.nullable().optional(),
     bytes: z.union([z.number(), z.string()]).nullable().optional(),
     date: z.string().nullable().optional(),
     mimeType: z.string().nullable().optional(),
@@ -262,8 +267,8 @@ export const TrelloCardSchema = z
     labels: z.array(TrelloLabelSchema).optional(),
     cover: TrelloCoverSchema.optional(),
     idAttachmentCover: TrelloIdSchema.nullable().optional(),
-    url: z.string().url().optional(),
-    shortUrl: z.string().url().optional(),
+    url: TrelloUrlSchema.optional(),
+    shortUrl: TrelloUrlSchema.optional(),
     due: z.string().nullable().optional(),
     dueComplete: z.boolean().optional(),
     pos: z.union([z.number(), z.string()]).optional(),
@@ -288,30 +293,29 @@ export const TrelloCustomFieldValueSchema = z
   })
   .passthrough();
 
-export const TrelloCustomFieldOptionSchema = z.preprocess(
-  (value) => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      return value;
-    }
+export const TrelloCustomFieldOptionOutputSchema = z
+  .object({
+    id: TrelloIdSchema,
+    idCustomField: TrelloIdSchema.optional(),
+    value: TrelloCustomFieldValueSchema.nullable().optional(),
+    color: z.string().nullable().optional(),
+    pos: z.union([z.number(), z.string()]).optional(),
+  })
+  .passthrough();
 
-    const option = value as Record<string, unknown>;
-    if (option.id === undefined && typeof option._id === "string") {
-      const { _id, ...rest } = option;
-      return { ...rest, id: _id };
-    }
-
+export const TrelloCustomFieldOptionSchema = z.preprocess((value) => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return value;
-  },
-  z
-    .object({
-      id: TrelloIdSchema,
-      idCustomField: TrelloIdSchema.optional(),
-      value: TrelloCustomFieldValueSchema.nullable().optional(),
-      color: z.string().nullable().optional(),
-      pos: z.union([z.number(), z.string()]).optional(),
-    })
-    .passthrough(),
-);
+  }
+
+  const option = value as Record<string, unknown>;
+  if (option.id === undefined && typeof option._id === "string") {
+    const { _id, ...rest } = option;
+    return { ...rest, id: _id };
+  }
+
+  return value;
+}, TrelloCustomFieldOptionOutputSchema);
 
 export const TrelloCustomFieldDisplaySchema = z
   .object({
@@ -442,6 +446,14 @@ export const TrelloSearchResultsSchema = z.preprocess(
     organizations: TrelloOrganizationListSchema.default([]),
   }),
 );
+export const TrelloSearchResultsOutputSchema = z
+  .object({
+    cards: TrelloCardListSchema,
+    boards: TrelloBoardListSchema,
+    members: TrelloMemberListSchema,
+    organizations: TrelloOrganizationListSchema,
+  })
+  .strict();
 export const TrelloBoardMembershipListSchema = z.array(
   TrelloBoardMembershipSchema,
 );

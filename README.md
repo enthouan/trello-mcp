@@ -557,7 +557,7 @@ client's approval and retry policy. See the
 [website catalog](https://trello-mcp.com/reference/tools/) for the full legend.
 
 <!-- tools:start -->
-**77 tools** are registered. Names, descriptions, key inputs, and behavior are generated from `allTools`.
+**77 tools** are registered. Names, descriptions, key inputs, and behavior are generated from `allTools`. Each tool advertises an output schema and successful calls preserve formatted JSON text with validated structured content. Legacy clients receive one object-compatible `result` projection for non-object schema roots, including every `board_field_get` value.
 
 | Name | When to use | Key inputs | Behavior |
 | --- | --- | --- | --- |

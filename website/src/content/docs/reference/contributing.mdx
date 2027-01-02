@@ -74,7 +74,18 @@ The setup script prepares pnpm and installs dependencies for a fresh container. 
 
 ## Tool module pattern
 
-Each Trello domain module exports an array of `defineTool(...)` definitions. Keep schemas close to handlers, parse all Trello responses with shared schemas from `src/trello/types.ts`, and let `src/trello/client.ts` be the only place that calls `fetch`.
+Each Trello domain module exports an array of `defineTool(...)` definitions.
+Give each tool a deliberate `outputSchema` for the exact JSON-compatible value
+its handler returns. Use `src/trello/output-schemas.ts` and
+`tests/output-schemas.test.ts` for the shared mapping and complete fixtures.
+Keep schemas close to handlers, parse all Trello responses with shared schemas
+from `src/trello/types.ts`, and let `src/trello/client.ts` be the only place
+that calls `fetch`. Successful calls preserve formatted JSON text and include
+validated `structuredContent`. Do not rely on schema transforms, defaults, or
+field stripping to repair handler output. Test objects, arrays, primitives,
+and error results on the wire in both protocol eras. Legacy clients receive
+the object projection for non-object schema roots, including every
+`board_field_get` value even when it is an object.
 
 Give every tool all four MCP behavior hints. Review what the operation can do across its accepted arguments, including what an identical repeat call can change. Reads explicitly use `destructiveHint: false` and `idempotentHint: true`. Every tool communicates with Trello and uses `openWorldHint: true`. Run `corepack pnpm docs:tools` after changing annotations.
 

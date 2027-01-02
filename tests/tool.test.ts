@@ -66,6 +66,7 @@ describe("registerTool", () => {
       description: "test",
       annotations: fixtureAnnotations,
       inputSchema: z.object({ id: z.string().min(1) }),
+      outputSchema: z.object({ ok: z.boolean() }).strict(),
       handler,
     });
 
@@ -116,6 +117,7 @@ describe("registerTool", () => {
         }),
         count: z.number().default(3),
       }),
+      outputSchema: z.object({ value: z.string(), count: z.number() }).strict(),
       handler,
     });
     registerTool(server, tool, {
@@ -209,6 +211,7 @@ describe("registerTool", () => {
       description: "test",
       annotations: fixtureAnnotations,
       inputSchema: z.object({ id: z.string() }),
+      outputSchema: z.object({ id: z.string() }).strict(),
       handler: async ({ id }) => ({ id }),
     });
 
@@ -226,6 +229,7 @@ describe("registerTool", () => {
       content: [
         { type: "text", text: JSON.stringify({ id: "card1" }, null, 2) },
       ],
+      structuredContent: { id: "card1" },
     });
   });
 
@@ -236,6 +240,7 @@ describe("registerTool", () => {
       description: "test",
       annotations: fixtureAnnotations,
       inputSchema: z.object({ boardId: z.string() }),
+      outputSchema: z.object({}).strict(),
       handler: async ({ boardId }) => {
         throw new PermissionError(
           `Trello denied access to board ${boardId}; the configured token is valid but lacks the required permission.`,
@@ -273,6 +278,7 @@ describe("registerTool", () => {
       description: "test",
       annotations: fixtureAnnotations,
       inputSchema: z.object({ cardId: z.string() }),
+      outputSchema: z.object({}).strict(),
       handler: async ({ cardId }) => {
         throw new PermissionError(`Trello denied access to card ${cardId}.`, {
           status: 403,
@@ -317,6 +323,7 @@ describe("registerTool", () => {
       description: "test safe unknown error handling",
       annotations: fixtureAnnotations,
       inputSchema: z.object({}),
+      outputSchema: z.object({}).strict(),
       handler: async () => {
         throw new Error(secret);
       },
