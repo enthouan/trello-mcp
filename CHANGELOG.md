@@ -8,7 +8,7 @@
 - Support legacy 2025-11-25 and modern 2026-07-28 MCP clients over stdio and Streamable HTTP with the TypeScript SDK v2. ([MCP client compatibility guide](https://trello-mcp.com/getting-started/compatibility/) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
 - Cancel pending rate-limit waits, retries and Trello requests when the client cancels a call. An interrupted write may still complete in Trello. ([Rate limiting and retries](https://trello-mcp.com/guides/how-it-works/#rate-limiting-and-retries) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
 - Keep upstream error text, board names and search terms out of client errors and logs. ([Request lifecycle](https://trello-mcp.com/guides/how-it-works/#request-lifecycle) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
-- Advertise a validated output schema for every tool and return structured content alongside the existing JSON text. Legacy arrays, primitive roots and every `board_field_get` value use one object-compatible projection. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [MCP client compatibility guide](https://trello-mcp.com/getting-started/compatibility/))
+- Advertise a validated output schema for every tool and return structured content alongside the existing JSON text. Legacy arrays, primitive roots and every `board_field_get` value use one object-compatible projection. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [MCP client compatibility guide](https://trello-mcp.com/getting-started/compatibility/) · [#290](https://github.com/enthouan/trello-mcp/pull/290))
 
 ## v1.1.0
 
