@@ -376,7 +376,7 @@ describe("canonical publication source contracts", () => {
 });
 
 describe("distribution and generated-source safety", () => {
-  it("pins the current v1.0 release surfaces without erasing release history", async () => {
+  it("preserves workflow history and the latest-release support policy", async () => {
     const readme = await source(repositoryFile("README.md"));
     const security = await source(repositoryFile("SECURITY.md"));
     const configuration = await source(repositoryFile("docs/configuration.md"));
@@ -389,7 +389,13 @@ describe("distribution and generated-source safety", () => {
       "The smoke flow validates representative pre-1.0 coverage:",
     );
     expect(security).toContain(
+      "Unless a maintainer states otherwise, security fixes are supported for `main` and the latest published release.",
+    );
+    expect(security).not.toContain(
       "`trello-mcp` v1.0 is the current stable release line.",
+    );
+    expect(security).toContain(
+      "| Latest published release | Supported for normal self-hosted deployments. |",
     );
     expect(security).not.toContain("pre-1.0");
     expect(

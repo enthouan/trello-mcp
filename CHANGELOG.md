@@ -2,14 +2,33 @@
 
 ## Unreleased
 
+## v1.2.0
+
+**Upgrade note.**
+
+- For a wildcard HTTP bind, add each concrete DNS name or LAN IP address clients use to `MCP_ALLOWED_HOSTS`.
+- For a trusted reverse proxy, validate the public `Host` and pass an allowed `Host` upstream.
+- If you read regression JSON, use `configuredBoards` for board status, `createdCounts` for artifact totals and `cleanup` for cleanup status and counts. The report no longer includes board or artifact identities.
+
+[HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [Docker Compose](https://trello-mcp.com/getting-started/docker/) · [Live Trello Regression Tests](https://github.com/enthouan/trello-mcp#live-trello-regression-tests)
+
+### Added
+
+- Advertise a validated output schema for every JSON-returning tool. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [#290](https://github.com/enthouan/trello-mcp/pull/290))
+- Return validated `structuredContent` alongside the existing JSON text. Modern clients receive natural JSON values. Legacy array and primitive roots appear under `structuredContent.result`, as do all `board_field_get` values, including object values. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [MCP client compatibility guide](https://trello-mcp.com/getting-started/compatibility/) · [#290](https://github.com/enthouan/trello-mcp/pull/290))
+- Record negotiated legacy and modern protocol evidence from read-only stdio and Streamable HTTP probes separately from direct-handler regression coverage. ([Live Trello Regression Tests](https://github.com/enthouan/trello-mcp#live-trello-regression-tests) · [#291](https://github.com/enthouan/trello-mcp/pull/291))
+
 ### Changed
 
-- For a wildcard HTTP bind, add each DNS name or LAN IP address clients use to `MCP_ALLOWED_HOSTS`. A reverse proxy must validate the public Host and pass an allowed Host upstream. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
-- Support legacy 2025-11-25 and modern 2026-07-28 MCP clients over stdio and Streamable HTTP with the TypeScript SDK v2. ([MCP client compatibility guide](https://trello-mcp.com/getting-started/compatibility/) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
-- Cancel pending rate-limit waits, retries and Trello requests when the client cancels a call. An interrupted write may still complete in Trello. ([Rate limiting and retries](https://trello-mcp.com/guides/how-it-works/#rate-limiting-and-retries) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
+- Support legacy MCP protocol `2025-11-25` and modern `2026-07-28` over stdio and Streamable HTTP with TypeScript MCP SDK v2.6.0. The SDK package version is separate from the negotiated protocol revision. ([MCP client compatibility guide](https://trello-mcp.com/getting-started/compatibility/) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
+- Cancel pending rate-limit waits, retry backoff and Trello requests when a client cancels a call. An interrupted write may still complete in Trello. ([Rate limiting and retries](https://trello-mcp.com/guides/how-it-works/#rate-limiting-and-retries) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
+- Keep private board and artifact details out of regression reports by using board status and artifact counts. Preserve the `coverage` field for direct-handler results and mark it with `coverageMode: "direct-handler"`. ([Live Trello Regression Tests](https://github.com/enthouan/trello-mcp#live-trello-regression-tests) · [#291](https://github.com/enthouan/trello-mcp/pull/291))
+
+### Security
+
+- Check each HTTP `Host` against loopback, the concrete configured bind hostname and exact `MCP_ALLOWED_HOSTS` entries before reading an `/mcp` request body. ([HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
 - Keep upstream error text, board names and search terms out of client errors and logs. ([Request lifecycle](https://trello-mcp.com/guides/how-it-works/#request-lifecycle) · [#289](https://github.com/enthouan/trello-mcp/pull/289))
-- Advertise a validated output schema for every tool and return structured content alongside the existing JSON text. Legacy arrays, primitive roots and every `board_field_get` value use one object-compatible projection. ([Tool catalog](https://trello-mcp.com/reference/tools/) · [MCP client compatibility guide](https://trello-mcp.com/getting-started/compatibility/) · [#290](https://github.com/enthouan/trello-mcp/pull/290))
-- Record sanitized transport-backed legacy and modern protocol evidence separately from direct-handler coverage in live reports. Preserve the `coverage` JSON field with `coverageMode: "direct-handler"` and replace private board and artifact details with status fields and counts. ([Live Trello Regression Tests](https://github.com/enthouan/trello-mcp#live-trello-regression-tests) · [#291](https://github.com/enthouan/trello-mcp/pull/291))
+- Patch website SVG selector handling and WebSocket dependencies used by website tooling. ([#286](https://github.com/enthouan/trello-mcp/pull/286))
 
 ## v1.1.0
 

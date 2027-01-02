@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-`trello-mcp` v1.0 is the current stable release line. Unless a maintainer states otherwise, security fixes are supported for:
+Unless a maintainer states otherwise, security fixes are supported for `main` and the latest published release. Older releases receive best-effort support as shown below.
 
 | Version | Support |
 | --- | --- |
