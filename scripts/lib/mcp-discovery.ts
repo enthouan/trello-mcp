@@ -113,17 +113,36 @@ export function assertMatchingInitialization(
 
 export function expectedToolDefinitions(
   definitions: readonly ToolDefinition[],
+  era: "legacy" | "modern" = "legacy",
 ): Tool[] {
-  return definitions.map(({ name, description, inputSchema, annotations }) =>
-    ToolSchema.parse({
-      name,
-      description,
-      inputSchema: z.toJSONSchema(inputSchema, {
-        io: "input",
+  return definitions.map(
+    ({ name, description, inputSchema, outputSchema, annotations }) => {
+      const naturalOutputSchema = z.toJSONSchema(outputSchema, {
+        io: "output",
         target: "draft-2020-12",
-      }),
-      annotations,
-    }),
+      });
+      const projectedOutputSchema =
+        era === "legacy" && naturalOutputSchema.type !== "object"
+          ? {
+              ...(typeof naturalOutputSchema.$schema === "string"
+                ? { $schema: naturalOutputSchema.$schema }
+                : {}),
+              type: "object",
+              properties: { result: naturalOutputSchema },
+              required: ["result"],
+            }
+          : naturalOutputSchema;
+      return ToolSchema.parse({
+        name,
+        description,
+        inputSchema: z.toJSONSchema(inputSchema, {
+          io: "input",
+          target: "draft-2020-12",
+        }),
+        outputSchema: projectedOutputSchema,
+        annotations,
+      });
+    },
   );
 }
 

@@ -147,7 +147,7 @@ For a new tool:
 corepack pnpm docs:tools
 ```
 
-Tool handlers should return plain JSON-serializable data. `registerTool` wraps handler output into MCP text content with `asTextResult`.
+Tool handlers should return plain JSON-serializable data. Every tool must declare a deliberate `outputSchema` that validates the exact handler value before it is sent. Successful calls preserve the formatted JSON text and include matching `structuredContent`. Test arrays and primitive roots in both protocol eras because legacy clients receive an object-compatible `result` projection for non-object schema roots, including every `board_field_get` value.
 
 ### Trello Client
 

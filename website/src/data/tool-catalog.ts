@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describeToolBehavior } from "../../../docs/tool-behavior.js";
 import { describeToolInputs } from "../../../docs/tool-inputs.js";
 import { allTools } from "../../../src/trello/tools.js";
@@ -286,6 +287,19 @@ const categoryDefinitions = [
 ] as const satisfies readonly CategoryDefinition[];
 
 const toolsByName = new Map(allTools.map((tool) => [tool.name, tool]));
+
+function outputSchemaRootTypes(tool: (typeof allTools)[number]): string {
+  const schema = z.toJSONSchema(tool.outputSchema, {
+    io: "output",
+    target: "draft-2020-12",
+  });
+  const branches = schema.anyOf ?? schema.oneOf ?? [schema];
+  const types = branches.flatMap((branch) => {
+    if (typeof branch === "boolean" || branch.type === undefined) return [];
+    return Array.isArray(branch.type) ? branch.type : [branch.type];
+  });
+  return [...new Set(types)].join(" or ") || "JSON value";
+}
 const configuredNames = categoryDefinitions.flatMap(({ tools }) =>
   tools.map(([name]) => name),
 );
@@ -348,6 +362,7 @@ export const CATEGORY_ENTRIES = categoryDefinitions.map(
         description: tool.description,
         inputs,
         name,
+        outputSchemaRootTypes: outputSchemaRootTypes(tool),
         result,
         scope: toolScope(
           tool.annotations.readOnlyHint,

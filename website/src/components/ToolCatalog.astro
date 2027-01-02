@@ -83,6 +83,7 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
                   tool.name,
                   tool.description,
                   tool.scope,
+                  tool.outputSchemaRootTypes,
                   tool.result,
                   ...tool.inputs.flatMap((input) => [
                     input.name,
@@ -194,6 +195,10 @@ import { CATEGORY_ENTRIES, TOOL_COUNT } from "../data/tool-catalog.js";
                       <div>
                         <dt>Result</dt>
                         <dd>{tool.result}</dd>
+                      </div>
+                      <div>
+                        <dt>Output schema</dt>
+                        <dd>{tool.outputSchemaRootTypes}</dd>
                       </div>
                     </dl>
                   </li>

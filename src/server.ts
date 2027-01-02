@@ -85,7 +85,18 @@ export function createServer(
   });
 
   for (const tool of tools) {
-    registerTool(mcp, tool, { trello, logger });
+    registerTool(mcp, tool, {
+      trello,
+      logger,
+      sensitiveValues: [
+        config.TRELLO_API_KEY,
+        config.TRELLO_TOKEN,
+        config.MCP_AUTH_TOKEN,
+      ].filter((value): value is string => value !== undefined),
+      ...(config.TRELLO_ATTACHMENT_UPLOAD_ROOT
+        ? { uploadRoot: config.TRELLO_ATTACHMENT_UPLOAD_ROOT }
+        : {}),
+    });
   }
 
   return { mcp, tools };

@@ -26,6 +26,7 @@ const version = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ).version as string;
 const inventory = expectedToolDefinitions(allTools);
+const modernInventory = expectedToolDefinitions(allTools, "modern");
 const A = "board_lists";
 const B = "auth_whoami";
 const uploadTool = "card_attachment_upload";
@@ -316,7 +317,7 @@ describe.each(["stdio", "http"] as const)(
         expect(session.client.getServerCapabilities()?.tools).toBeDefined();
         const { tools } = await inspectDiscovery(
           session.client,
-          inventory,
+          modernInventory,
           version,
         );
         const cachedCatalog = await session.client.listTools();
@@ -377,7 +378,10 @@ describe.each(["stdio", "http"] as const)(
         const session = await server.connect({ pin: "2026-07-28" });
         const { tools } = await inspectDiscovery(
           session.client,
-          expectedToolDefinitions(allTools.filter(({ name }) => name === B)),
+          expectedToolDefinitions(
+            allTools.filter(({ name }) => name === B),
+            "modern",
+          ),
           version,
         );
         expect(tools.map(({ name }) => name)).toEqual([B]);
@@ -922,11 +926,16 @@ it("keeps modern catalogs isolated across differently configured processes", asy
   });
   const first = await full.connect({ pin: "2026-07-28" });
   const second = await subset.connect({ pin: "2026-07-28" });
-  const fullCatalog = await inspectDiscovery(first.client, inventory, version);
+  const fullCatalog = await inspectDiscovery(
+    first.client,
+    modernInventory,
+    version,
+  );
   const subsetExpected = expectedToolDefinitions(
     allTools.filter(({ name }) =>
       ["board_lists", "list_cards", "card_get"].includes(name),
     ),
+    "modern",
   );
   const subsetCatalog = await inspectDiscovery(
     second.client,
