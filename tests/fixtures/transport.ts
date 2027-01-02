@@ -10,16 +10,25 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { ReadBuffer } from "@modelcontextprotocol/sdk/shared/stdio.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
-  ErrorCode,
+  Client,
   type JSONRPCMessage,
-} from "@modelcontextprotocol/sdk/types.js";
+  ProtocolErrorCode,
+  ReadBuffer,
+  SdkHttpError,
+  StreamableHTTPClientTransport,
+  type Transport,
+  type VersionNegotiationMode,
+} from "@modelcontextprotocol/client";
+import {
+  getDefaultEnvironment,
+  StdioClientTransport,
+} from "@modelcontextprotocol/client/stdio";
 import { expect, onTestFinished, vi } from "vitest";
-import { discoveryWriter } from "../../scripts/lib/mcp-discovery.js";
+import {
+  discoveryWriter,
+  isMethodNotFoundResponse,
+} from "../../scripts/lib/mcp-discovery.js";
 
 export const args = [
   "--import",
@@ -124,6 +133,15 @@ export async function launchServer(
       }
     }
   }
+  async function signal(signal: NodeJS.Signals) {
+    if (child.exitCode === null && child.signalCode === null)
+      child.kill(signal);
+    const [code, childSignal] = await closed;
+    // The process has already closed its transports. Do not send session
+    // termination requests to the now-dead server during fixture cleanup.
+    closeSessions.splice(0);
+    return { code, signal: childSignal };
+  }
   onTestFinished(async () => {
     await stop();
     expect(errors).toEqual([]);
@@ -134,7 +152,7 @@ export async function launchServer(
     }
   });
 
-  async function connect() {
+  async function connect(versionMode: VersionNegotiationMode = "legacy") {
     if (endpoint) {
       await vi.waitFor(
         async () => {
@@ -148,13 +166,35 @@ export async function launchServer(
       new StreamableHTTPClientTransport(endpoint, {
         requestInit: { headers: { authorization: `Bearer ${bearer}`, origin } },
       });
-    const wire: Transport = http ?? stdioTransport(child);
+    const wire: Transport =
+      http ??
+      (versionMode === "auto"
+        ? new StdioClientTransport({
+            command: process.execPath,
+            args,
+            cwd: process.cwd(),
+            env: {
+              ...getDefaultEnvironment(),
+              ...credentials,
+              TRANSPORT: "stdio",
+              FIXTURE_FETCH_COUNT: counter,
+              ...env,
+            },
+            stderr: "pipe",
+          })
+        : stdioTransport(child));
+    if (wire instanceof StdioClientTransport) {
+      wire.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
+    }
     // The SDK decodes SSE or newline-delimited stdio before handing these
     // envelopes to Client. Record them before it converts errors to exceptions.
     const received: JSONRPCMessage[] = [];
-    wire.onmessage = (frame) => received.push(frame);
+    wire.onmessage = (frame: JSONRPCMessage) => received.push(frame);
     const send = vi.spyOn(wire, "send");
-    const client = new Client({ name: "transport-test", version: "1.0.0" });
+    const client = new Client(
+      { name: "transport-test", version: "1.0.0" },
+      { versionNegotiation: { mode: versionMode } },
+    );
     closeSessions.push(async () => {
       try {
         if (http?.sessionId) await http.terminateSession();
@@ -162,7 +202,15 @@ export async function launchServer(
         await client.close();
       }
     });
-    client.onerror = (error) => errors.push(error);
+    client.onerror = (error) => {
+      if (
+        error instanceof SdkHttpError &&
+        error.data.status === 404 &&
+        isMethodNotFoundResponse(error.data.text)
+      )
+        return;
+      errors.push(error);
+    };
     await client.connect(wire, { timeout: 10000 });
 
     async function expectExcluded(
@@ -172,7 +220,7 @@ export async function launchServer(
       const before = calls();
       const call = { name, arguments: args };
       await expect(client.callTool(call)).rejects.toMatchObject({
-        code: ErrorCode.InvalidParams,
+        code: ProtocolErrorCode.InvalidParams,
       });
       const request = send.mock.lastCall?.[0];
       expect(request).toMatchObject({ method: "tools/call", params: call });
@@ -191,6 +239,7 @@ export async function launchServer(
     calls,
     connect,
     endpoint,
+    signal,
     stop,
     stdout: () => Buffer.concat(stdout).toString(),
     stderr: () => Buffer.concat(stderr).toString(),

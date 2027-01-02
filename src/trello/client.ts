@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative } from "node:path";
+import { setTimeout as timerSleep } from "node:timers/promises";
 import type { z } from "zod";
 import type { Config } from "../config.js";
 import {
@@ -9,6 +10,7 @@ import {
   NotFoundError,
   PermissionError,
   RateLimitError,
+  RequestCancelledError,
   TrelloApiError,
   ValidationError,
 } from "../utils/errors.js";
@@ -52,9 +54,16 @@ type RetryOptions = {
   maxDelayMs?: number;
 };
 
+type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>;
+type FileReader = (
+  path: string,
+  options?: { signal?: AbortSignal },
+) => Promise<Buffer<ArrayBuffer>>;
+
 type TrelloClientOptions = {
   fetcher?: Fetcher;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: Sleep;
+  fileReader?: FileReader;
   random?: () => number;
   rateLimit?: RateLimitOptions;
   retry?: RetryOptions;
@@ -67,6 +76,11 @@ type RequestLogFields = {
   resourceId?: string;
 };
 
+type RequestScope = {
+  logger: Logger;
+  signal: AbortSignal | undefined;
+};
+
 class TokenBucket {
   private tokens: number;
   private updatedAt: number;
@@ -74,13 +88,17 @@ class TokenBucket {
   public constructor(
     private readonly capacity: number,
     private readonly refillIntervalMs: number,
-    private readonly sleep: (ms: number) => Promise<void>,
+    private readonly sleep: Sleep,
   ) {
     this.tokens = capacity;
     this.updatedAt = Date.now();
   }
 
-  public async take(onWait?: (waitMs: number) => void): Promise<void> {
+  public async take(
+    signal?: AbortSignal,
+    onWait?: (waitMs: number) => void,
+  ): Promise<void> {
+    if (signal?.aborted) throw new RequestCancelledError("Request cancelled.");
     this.refill();
     if (this.tokens > 0) {
       this.tokens -= 1;
@@ -91,7 +109,7 @@ class TokenBucket {
       this.refillIntervalMs - (Date.now() - this.updatedAt),
     );
     onWait?.(waitMs);
-    await this.sleep(waitMs);
+    await abortableSleep(this.sleep, waitMs, signal);
     this.refill(true);
     this.tokens = Math.max(0, this.tokens - 1);
   }
@@ -107,12 +125,13 @@ class TokenBucket {
 
 export class TrelloClient {
   private readonly fetcher: Fetcher;
-  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly sleep: Sleep;
+  private readonly fileReader: FileReader;
   private readonly random: () => number;
   private readonly bucket: TokenBucket;
   private readonly retry: Required<RetryOptions>;
   private readonly logger: Logger | undefined;
-  private readonly loggerContext = new AsyncLocalStorage<Logger>();
+  private readonly requestScope = new AsyncLocalStorage<RequestScope>();
 
   public constructor(
     private readonly config: Pick<
@@ -124,7 +143,12 @@ export class TrelloClient {
     this.fetcher = options.fetcher ?? fetch;
     this.sleep =
       options.sleep ??
-      ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+      (async (ms, signal) => {
+        await timerSleep(ms, undefined, signal ? { signal } : undefined);
+      });
+    this.fileReader =
+      options.fileReader ??
+      ((path, readOptions) => readFile(path, readOptions));
     this.random = options.random ?? Math.random;
     this.retry = {
       maxAttempts: options.retry?.maxAttempts ?? DEFAULT_RETRY_MAX_ATTEMPTS,
@@ -142,8 +166,9 @@ export class TrelloClient {
   public async withLogger<T>(
     logger: Logger,
     operation: () => Promise<T>,
+    signal?: AbortSignal,
   ): Promise<T> {
-    return this.loggerContext.run(logger, operation);
+    return this.requestScope.run({ logger, signal }, operation);
   }
 
   public async request<TSchema extends z.ZodType>(
@@ -151,67 +176,92 @@ export class TrelloClient {
     schema: TSchema,
     options: RequestOptions = {},
   ): Promise<z.infer<TSchema>> {
-    const url = this.buildUrl(path, options.query);
-    const init = await this.buildRequestInit(options);
-    const logger = this.requestLogger();
-    const logFields = this.requestLogFields(options, init);
+    const signal = this.requestScope.getStore()?.signal;
+    const method = options.method ?? "GET";
+    let upstreamAttempted = false;
+    try {
+      this.throwIfCancelled(signal, method, upstreamAttempted);
+      const url = this.buildUrl(path, options.query);
+      const init = await this.buildRequestInit(options, signal);
+      const logger = this.requestLogger();
+      const logFields = this.requestLogFields(options, init);
+      this.throwIfCancelled(signal, method, upstreamAttempted);
 
-    for (let attempt = 1; attempt <= this.retry.maxAttempts; attempt += 1) {
-      await this.bucket.take((waitMs) => {
-        logger?.debug(
-          {
-            ...logFields,
-            waitMs,
-          },
-          "trello rate limit wait",
-        );
-      });
-      let response: Response;
-      try {
-        response = await this.fetcher(url, init);
-      } catch {
-        throw new TrelloApiError(0, "Unable to reach Trello API.");
+      for (let attempt = 1; attempt <= this.retry.maxAttempts; attempt += 1) {
+        await this.bucket.take(signal, (waitMs) => {
+          logger?.debug(
+            {
+              ...logFields,
+              waitMs,
+            },
+            "trello rate limit wait",
+          );
+        });
+        this.throwIfCancelled(signal, method, upstreamAttempted);
+
+        let response: Response;
+        try {
+          upstreamAttempted = true;
+          response = await this.fetcher(url, {
+            ...init,
+            ...(signal ? { signal } : {}),
+          });
+        } catch {
+          if (signal?.aborted) {
+            this.throwIfCancelled(signal, method, upstreamAttempted);
+          }
+          throw new TrelloApiError(0, "Unable to reach Trello API.");
+        }
+
+        this.throwIfCancelled(signal, method, upstreamAttempted);
+
+        if (response.status === 429 && attempt < this.retry.maxAttempts) {
+          const waitMs = this.backoffMs(attempt);
+          logger?.warn(
+            {
+              ...logFields,
+              statusCode: response.status,
+              attempt,
+              maxAttempts: this.retry.maxAttempts,
+              waitMs,
+            },
+            "trello request rate limited; retrying",
+          );
+          this.discardResponseBody(response);
+          await abortableSleep(this.sleep, waitMs, signal);
+          continue;
+        }
+
+        if (response.status === 429) {
+          logger?.warn(
+            {
+              ...logFields,
+              statusCode: response.status,
+              attempt,
+              maxAttempts: this.retry.maxAttempts,
+            },
+            "trello request rate limit exceeded; retry attempts exhausted",
+          );
+        }
+
+        if (!response.ok) {
+          this.discardResponseBody(response);
+          throw this.errorForResponse(response.status, options);
+        }
+
+        const data = await this.parseJson(response, signal);
+        return schema.parse(data);
       }
 
-      if (response.status === 429 && attempt < this.retry.maxAttempts) {
-        const waitMs = this.backoffMs(attempt);
-        logger?.warn(
-          {
-            ...logFields,
-            statusCode: response.status,
-            attempt,
-            maxAttempts: this.retry.maxAttempts,
-            waitMs,
-          },
-          "trello request rate limited; retrying",
-        );
-        await this.sleep(waitMs);
-        continue;
+      throw new RateLimitError(
+        "Trello rate limit persisted after retries; try again later.",
+      );
+    } catch (error) {
+      if (signal?.aborted) {
+        this.throwIfCancelled(signal, method, upstreamAttempted);
       }
-
-      if (response.status === 429) {
-        logger?.warn(
-          {
-            ...logFields,
-            statusCode: response.status,
-            attempt,
-            maxAttempts: this.retry.maxAttempts,
-          },
-          "trello request rate limited; retry attempts exhausted",
-        );
-      }
-
-      if (!response.ok) {
-        throw await this.errorForResponse(response, options);
-      }
-
-      const data = await this.parseJson(response);
-      return schema.parse(data);
+      throw error;
     }
-
-    throw new RateLimitError(
-      "Trello rate limit persisted after retries; try again later.",
-    );
   }
 
   public async requestConfiguredToken<TSchema extends z.ZodType>(
@@ -245,6 +295,7 @@ export class TrelloClient {
 
   private async buildRequestInit(
     options: RequestOptions,
+    signal: AbortSignal | undefined,
   ): Promise<RequestInit> {
     if (options.body && (options.file || options.form)) {
       throw new ValidationError(
@@ -261,7 +312,10 @@ export class TrelloClient {
       }
 
       if (options.file) {
-        const { blob, filename } = await this.localFileBlob(options.file);
+        const { blob, filename } = await this.localFileBlob(
+          options.file,
+          signal,
+        );
         form.set(options.file.fieldName ?? "file", blob, filename);
       }
 
@@ -284,6 +338,7 @@ export class TrelloClient {
 
   private async localFileBlob(
     file: LocalFileRequest,
+    signal: AbortSignal | undefined,
   ): Promise<{ blob: Blob; filename: string }> {
     const root = this.config.TRELLO_ATTACHMENT_UPLOAD_ROOT;
     if (!root) {
@@ -297,7 +352,10 @@ export class TrelloClient {
       ? file.filePath
       : join(rootPath, file.filePath);
     const filePath = await this.checkedUploadFilePath(rootPath, requestedPath);
-    const bytes = await readFile(filePath);
+    const bytes = await this.fileReader(
+      filePath,
+      signal ? { signal } : undefined,
+    );
     const blob =
       file.mimeType === undefined
         ? new Blob([bytes])
@@ -368,7 +426,22 @@ export class TrelloClient {
   }
 
   private requestLogger(): Logger | undefined {
-    return this.loggerContext.getStore() ?? this.logger;
+    return this.requestScope.getStore()?.logger ?? this.logger;
+  }
+
+  private throwIfCancelled(
+    signal: AbortSignal | undefined,
+    method: string,
+    upstreamAttempted: boolean,
+  ): void {
+    if (!signal?.aborted) return;
+    const message =
+      method !== "GET" && upstreamAttempted
+        ? "Request cancelled; Trello may have completed the mutation."
+        : upstreamAttempted
+          ? "Trello read request cancelled."
+          : "Trello request cancelled before dispatch.";
+    throw new RequestCancelledError(message);
   }
 
   private requestLogFields(
@@ -385,85 +458,133 @@ export class TrelloClient {
     };
   }
 
-  private async errorForResponse(
-    response: Response,
-    options: RequestOptions,
-  ): Promise<Error> {
-    const trelloMessage = await this.errorMessage(response);
-    if (response.status === 401) {
+  private errorForResponse(status: number, options: RequestOptions): Error {
+    if (status === 401) {
       return new AuthError(
         "Trello authentication failed; check TRELLO_API_KEY and TRELLO_TOKEN, then run auth_whoami or auth_token_info to confirm the configured member and token permissions.",
-        this.errorDetails(response, options),
+        this.errorDetails(status, options),
       );
     }
-    if (response.status === 403) {
+    if (status === 403) {
       return new PermissionError(
         `Trello denied access to ${this.resourceLabel(options)}; the configured token is valid but lacks the required permission. Confirm the authenticated member can access the relevant board or workspace and has the necessary role, including admin rights for admin-only operations.`,
-        this.errorDetails(response, options, trelloMessage),
+        this.errorDetails(status, options),
       );
     }
-    if (response.status === 404) {
+    if (status === 404) {
       return new NotFoundError(
-        `Trello ${this.resourceLabel(options)} was not found or is not visible to the configured token; check the id and confirm the authenticated member has access to the private board, workspace, or member resource.`,
-        this.errorDetails(response, options, trelloMessage),
+        `Trello ${this.resourceLabel(options)} was not found or is not visible to the configured token; check the identifier and confirm the authenticated member has access to the private board, workspace, or member resource.`,
+        this.errorDetails(status, options),
       );
     }
-    if (response.status === 429) {
+    if (status === 429) {
       return new RateLimitError("Trello rate limit exceeded; try again later.");
     }
     return new TrelloApiError(
-      response.status,
-      trelloMessage,
-      this.errorDetails(response, options),
+      status,
+      `Trello API returned HTTP ${status}.`,
+      this.errorDetails(status, options),
     );
   }
 
   private resourceLabel(options: RequestOptions): string {
-    const resourceType = options.resourceType ?? "resource";
-    if (!options.resourceId) {
-      return resourceType;
-    }
-    return `${resourceType} ${options.resourceId}`;
+    const resourceId = options.resourceId
+      ? safeLogResourceId(options.resourceId)
+      : undefined;
+    return `${options.resourceType ?? "resource"}${resourceId ? ` ${resourceId}` : ""}`;
   }
 
-  private errorDetails(
-    response: Response,
-    options: RequestOptions,
-    trelloMessage?: string,
-  ): ErrorDetails {
+  private errorDetails(status: number, options: RequestOptions): ErrorDetails {
+    const resourceId = options.resourceId
+      ? safeLogResourceId(options.resourceId)
+      : undefined;
     return {
-      status: response.status,
+      status,
       resourceType: options.resourceType,
-      resourceId: options.resourceId,
-      trelloMessage,
+      ...(resourceId && resourceId !== "[redacted]" ? { resourceId } : {}),
     };
   }
 
-  private async errorMessage(response: Response): Promise<string> {
-    const text = await response.text();
-    if (!text) {
-      return `Trello API returned HTTP ${response.status}.`;
-    }
+  private async parseJson(
+    response: Response,
+    signal: AbortSignal | undefined,
+  ): Promise<unknown> {
+    const text = await this.readResponseText(response, signal);
+    if (!text) return null;
     try {
-      const parsed: unknown = JSON.parse(text);
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        "message" in parsed &&
-        typeof parsed.message === "string"
-      ) {
-        return parsed.message;
-      }
+      return JSON.parse(text) as unknown;
     } catch {
-      // Trello often returns plain text errors; use the text below.
+      throw new TrelloApiError(0, "Trello API returned invalid JSON.");
     }
-    return text;
   }
 
-  private async parseJson(response: Response): Promise<unknown> {
-    const text = await response.text();
-    return text ? (JSON.parse(text) as unknown) : null;
+  private async readResponseText(
+    response: Response,
+    signal: AbortSignal | undefined,
+  ): Promise<string> {
+    if (!response.body) return "";
+    if (signal?.aborted) throw new RequestCancelledError("Request cancelled.");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    const onAbort = () => {
+      void reader.cancel().catch(() => undefined);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (signal?.aborted)
+          throw new RequestCancelledError("Request cancelled.");
+        if (chunk.done) break;
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      return text + decoder.decode();
+    } catch {
+      if (signal?.aborted)
+        throw new RequestCancelledError("Request cancelled.");
+      throw new TrelloApiError(0, "Unable to read Trello API response.");
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      reader.releaseLock();
+    }
   }
+
+  private discardResponseBody(response: Response): void {
+    if (response.body && !response.body.locked) {
+      void response.body.cancel().catch(() => undefined);
+    }
+  }
+}
+
+function abortableSleep(
+  sleep: Sleep,
+  ms: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (!signal) return sleep(ms);
+  if (signal.aborted)
+    return Promise.reject(new RequestCancelledError("Request cancelled."));
+
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(new RequestCancelledError("Request cancelled."));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    void sleep(ms, signal).then(
+      () => {
+        cleanup();
+        resolve();
+      },
+      (error: unknown) => {
+        cleanup();
+        reject(error);
+      },
+    );
+    if (signal.aborted) onAbort();
+  });
 }
 
 function safeLogResourceId(resourceId: string): string | undefined {
@@ -471,24 +592,9 @@ function safeLogResourceId(resourceId: string): string | undefined {
   if (!value) {
     return undefined;
   }
+  if (value === "configured token") return value;
 
   const urlIdentifier = trelloIdentifierFromUrl(value, ["b", "c", "w"]);
-  if (urlIdentifier) {
-    return isUnsafeLogResourceId(urlIdentifier) ? "[redacted]" : urlIdentifier;
-  }
-
-  if (isUnsafeLogResourceId(value)) {
-    return "[redacted]";
-  }
-
-  return value;
-}
-
-function isUnsafeLogResourceId(value: string): boolean {
-  return (
-    value.includes("?") ||
-    value.includes("#") ||
-    value.includes("/") ||
-    /(?:^|[?&#\s])(?:key|token|authorization)\s*=/i.test(value)
-  );
+  const identifier = urlIdentifier ?? value;
+  return /^[A-Za-z0-9_-]{1,128}$/.test(identifier) ? identifier : "[redacted]";
 }

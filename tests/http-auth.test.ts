@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleHealth, rejectNonMcpPath, writeJson } from "../src/health.js";
@@ -62,6 +62,35 @@ async function startAuthServer(config: Partial<TestAuthConfig>): Promise<{
     bodyReadCount: () => bodyReads,
     url: `http://127.0.0.1:${address.port}`,
   };
+}
+
+async function postWithExplicitHost(
+  url: string,
+  host: string,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; text: string }> {
+  const endpoint = new URL(url);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      endpoint,
+      {
+        method: "POST",
+        headers: { Host: host, "content-type": "application/json", ...headers },
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            text: Buffer.concat(chunks).toString("utf8"),
+          }),
+        );
+      },
+    );
+    request.on("error", reject);
+    request.end("{}");
+  });
 }
 
 afterEach(async () => {
@@ -151,6 +180,40 @@ describe("HTTP MCP bearer auth", () => {
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toEqual({ error: "not found" });
     expect(server.bodyReadCount()).toBe(0);
+  });
+
+  it.each([
+    "evil.example",
+    "127.1",
+    "2130706433",
+    "0x7f000001",
+    "127.0.0.1:70000",
+    "127.0.0.1/evil",
+  ])(
+    "rejects unsafe Host authority %s before reading the body",
+    async (host) => {
+      const server = await startAuthServer({ MCP_AUTH_TOKEN: "shared-secret" });
+      const response = await postWithExplicitHost(`${server.url}/mcp`, host);
+      expect(response.status).toBe(403);
+      expect(JSON.parse(response.text)).toEqual({ error: "forbidden host" });
+      expect(server.bodyReadCount()).toBe(0);
+    },
+  );
+
+  it("allows an exact configured proxy Host without trusting forwarded headers", async () => {
+    const server = await startAuthServer({
+      MCP_AUTH_TOKEN: "shared-secret",
+      MCP_ALLOWED_HOSTS: ["proxy.example"],
+    });
+    const response = await postWithExplicitHost(
+      `${server.url}/mcp`,
+      "proxy.example",
+      {
+        Authorization: "Bearer shared-secret",
+        "X-Forwarded-Host": "ignored.example",
+      },
+    );
+    expect(response.status).toBe(200);
   });
 
   it("routes MCP requests with query parameters to the MCP handler", async () => {

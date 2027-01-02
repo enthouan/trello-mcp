@@ -150,8 +150,7 @@ const SearchMembersInput = SearchQueryInput.extend({
 function memberSearchResource(input: {
   boardId: string | undefined;
   organizationId: string | undefined;
-  query: string;
-}): { resourceType: string; resourceId: string } {
+}): { resourceType: string; resourceId?: string } {
   if (input.boardId) {
     return {
       resourceType: "board-scoped member search",
@@ -164,7 +163,7 @@ function memberSearchResource(input: {
       resourceId: input.organizationId,
     };
   }
-  return { resourceType: "member search", resourceId: input.query };
+  return { resourceType: "member search" };
 }
 
 function joinedIds(ids: "mine" | string[] | undefined): string | undefined {
@@ -242,7 +241,6 @@ export const searchTools = [
           ...(includeBoardOrganization ? { board_organization: true } : {}),
         },
         resourceType: "search",
-        resourceId: query,
       }),
   }),
   defineTool({
@@ -255,7 +253,7 @@ export const searchTools = [
       { query, limit, boardId, organizationId, onlyOrgMembers },
       { trello },
     ) => {
-      const resource = memberSearchResource({ boardId, organizationId, query });
+      const resource = memberSearchResource({ boardId, organizationId });
       return trello.request("/search/members/", TrelloSearchMemberListSchema, {
         query: {
           query,

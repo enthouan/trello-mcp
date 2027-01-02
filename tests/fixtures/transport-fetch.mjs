@@ -1,5 +1,6 @@
 import { tracingChannel } from "node:diagnostics_channel";
 import { appendFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 
 // Observe attempts to start an HTTP listener before it could serve readiness.
 if (process.env.FIXTURE_CHECK_NO_LISTENER === "1") {
@@ -25,6 +26,11 @@ globalThis.fetch = async (input, init) => {
       return Response.json([card]);
     case `/1/cards/${card.id}`:
       return Response.json(card);
+    case "/1/cards/delay": {
+      const delayMs = Number(process.env.FIXTURE_DELAY_MS ?? 0);
+      if (delayMs > 0) await delay(delayMs);
+      return Response.json({ id: "delay", name: "Delayed fixture card" });
+    }
     case "/1/cards/private-card":
       return new Response("permission denied", { status: 403 });
     default:

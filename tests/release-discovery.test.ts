@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Client } from "@modelcontextprotocol/client";
+import type { StdioServerParameters } from "@modelcontextprotocol/client/stdio";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   discoverReleaseImage,
@@ -10,11 +10,9 @@ import {
 import { allTools } from "../src/trello/tools.js";
 
 const launches = vi.hoisted(() => [] as StdioServerParameters[]);
-vi.mock("@modelcontextprotocol/sdk/client/stdio.js", async (importOriginal) => {
+vi.mock("@modelcontextprotocol/client/stdio", async (importOriginal) => {
   const sdk =
-    await importOriginal<
-      typeof import("@modelcontextprotocol/sdk/client/stdio.js")
-    >();
+    await importOriginal<typeof import("@modelcontextprotocol/client/stdio")>();
   return {
     ...sdk,
     StdioClientTransport: class extends sdk.StdioClientTransport {

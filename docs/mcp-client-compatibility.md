@@ -4,6 +4,13 @@ Choose a client that can launch a local process or connect to a Streamable HTTP
 server. Use the [client setup guide](client-setup.md) for installation commands,
 configuration examples and restart steps.
 
+The server uses the TypeScript MCP SDK v2 and supports both protocol eras:
+legacy clients using the 2025-11-25 protocol and modern clients using
+2026-07-28. Stdio pins the era for each process connection. HTTP routes legacy
+clients through independent sessions and serves modern clients statelessly at
+the same `/mcp` endpoint. The SDK version (`2.6.0`) is separate from the MCP
+protocol revision negotiated by a client.
+
 <span id="evidence-labels" class="legacy-anchor" aria-hidden="true"></span>
 <span id="2026-08-07-validation-environment" class="legacy-anchor" aria-hidden="true"></span>
 
@@ -16,8 +23,9 @@ configuration examples and restart steps.
 - **Streamable HTTP** works when the client can reach the server’s `/mcp`
   endpoint. Keep Trello credentials on the server. Both Compose setups require
   `MCP_AUTH_TOKEN` by default. The client must send the matching
-  `Authorization: Bearer <token>` header on each protected request. A client
-  that only supports legacy SSE cannot use this endpoint.
+  `Authorization: Bearer <token>` header on each protected request. Clients can
+  use either supported protocol era over Streamable HTTP. Legacy SSE transport
+  is not provided.
 
 Keep local HTTP on loopback. A cloud client cannot reach your computer’s
 `127.0.0.1`. For remote access, use HTTPS and restrict access to trusted

@@ -1,6 +1,10 @@
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { isLoopbackHost, parseHttpOrigin } from "./http-host.js";
+import {
+  isLoopbackHost,
+  isValidAllowedHttpHostname,
+  parseHttpOrigin,
+} from "./http-host.js";
 import { TransportConfigSchema } from "./transport-config.js";
 import { allTools } from "./trello/tools.js";
 
@@ -11,6 +15,8 @@ const configurationGuidance = {
     "TRELLO_ATTACHMENT_UPLOAD_ROOT must be an absolute path.",
   MCP_ALLOWED_ORIGINS:
     "Use an exact browser origin with a scheme and host and no path, for example https://client.example.",
+  MCP_ALLOWED_HOSTS:
+    "Use exact hostnames only, separated by commas, without schemes, ports, paths, or wildcards.",
   MCP_AUTH_TOKEN:
     "A non-loopback HTTP bind requires MCP_AUTH_TOKEN. Set a bearer token, use HOST=127.0.0.1, or explicitly set ALLOW_UNAUTHENTICATED_EXPOSURE=true if access is secured elsewhere.",
 };
@@ -101,6 +107,23 @@ const EnvironmentSchema = TransportConfigSchema.extend({
         )
         // Keep blank entries through validation to preserve diagnostic positions.
         .transform((origins) => origins.filter(Boolean)),
+    ),
+  MCP_ALLOWED_HOSTS: z
+    .string()
+    .default("")
+    .transform((value) =>
+      value === "" ? [] : value.split(",").map((entry) => entry.trim()),
+    )
+    .pipe(
+      z.array(
+        z.string().refine(isValidAllowedHttpHostname, {
+          message: configurationGuidance.MCP_ALLOWED_HOSTS,
+        }),
+      ),
+    )
+    .transform((hosts) => [...new Set(hosts.map((host) => host.toLowerCase()))])
+    .describe(
+      "Optional exact HTTP Host names for direct DNS/LAN clients or a reverse proxy that rewrites Host.",
     ),
   ALLOW_UNAUTHENTICATED_EXPOSURE: z
     .enum(["true", "false"])

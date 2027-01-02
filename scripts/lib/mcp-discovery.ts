@@ -1,19 +1,22 @@
 import type { Writable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
 import {
-  ErrorCode,
+  type Client,
   type InitializeResult,
   type JSONRPCMessage,
-  JSONRPCMessageSchema,
   LATEST_PROTOCOL_VERSION,
+  ProtocolError,
+  ProtocolErrorCode,
+  SdkHttpError,
+  serializeMessage,
+  type Tool,
+} from "@modelcontextprotocol/client";
+import {
+  JSONRPCMessageSchema,
   ListPromptsResultSchema,
   ListResourcesResultSchema,
-  McpError,
-  type Tool,
   ToolSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+} from "@modelcontextprotocol/core";
 import { z } from "zod";
 import type { ToolDefinition } from "../../src/utils/tool.js";
 
@@ -117,11 +120,9 @@ export function expectedToolDefinitions(
       description,
       inputSchema: z.toJSONSchema(inputSchema, {
         io: "input",
-        target: "draft-7",
+        target: "draft-2020-12",
       }),
       annotations,
-      // The SDK publishes this default for ordinary, non-task handlers.
-      execution: { taskSupport: "forbidden" },
     }),
   );
 }
@@ -187,8 +188,20 @@ export async function inspectDiscovery(
           : await client.request({ method }, ListPromptsResultSchema);
       return { status: "supported" as const, result };
     } catch (error) {
-      if (error instanceof McpError && error.code === ErrorCode.MethodNotFound)
+      if (
+        error instanceof ProtocolError &&
+        error.code === ProtocolErrorCode.MethodNotFound
+      )
         return { status: "unsupported" as const, code: error.code };
+      if (
+        error instanceof SdkHttpError &&
+        error.data.status === 404 &&
+        isMethodNotFoundResponse(error.data.text)
+      )
+        return {
+          status: "unsupported" as const,
+          code: ProtocolErrorCode.MethodNotFound,
+        };
       throw error;
     }
   }
@@ -212,6 +225,20 @@ export async function inspectDiscovery(
     resources,
     prompts,
   };
+}
+
+export function isMethodNotFoundResponse(value: unknown): boolean {
+  if (typeof value !== "string" || !value) return false;
+  try {
+    const message = JSONRPCMessageSchema.parse(JSON.parse(value) as unknown);
+    return (
+      "error" in message &&
+      message.error.code === ProtocolErrorCode.MethodNotFound &&
+      message.error.message === "Method not found"
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function assertNoFilesystemChanges(diff: string): void {

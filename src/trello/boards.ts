@@ -157,7 +157,6 @@ export const boardTools = [
           prefs_permissionLevel: permissionLevel,
         },
         resourceType: "board creation",
-        resourceId: name,
       }),
   }),
   defineTool({

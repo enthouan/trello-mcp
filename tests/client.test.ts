@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { TrelloClient } from "../src/trello/client.js";
@@ -10,6 +11,7 @@ import {
   NotFoundError,
   PermissionError,
   RateLimitError,
+  RequestCancelledError,
   TrelloApiError,
   ValidationError,
 } from "../src/utils/errors.js";
@@ -59,7 +61,7 @@ function captureLogger() {
   return {
     logger,
     output: async () => {
-      await new Promise((resolve) => setImmediate(resolve));
+      await setImmediate();
       return output;
     },
   };
@@ -544,6 +546,39 @@ describe("TrelloClient", () => {
     expect(logs).not.toContain("token%3D");
   });
 
+  it.each(["private board sentinel", "private/path/sentinel", "x".repeat(129)])(
+    "redacts unsafe or unbounded resource identifiers: %s",
+    async (resourceId) => {
+      const { logger, output } = captureLogger();
+      const fetcher = vi.fn<typeof fetch>(
+        async () => new Response("private upstream response", { status: 403 }),
+      );
+      const client = new TrelloClient(config, { fetcher, logger });
+
+      let failure: unknown;
+      try {
+        await client.request("/cards/card1", OkSchema, {
+          resourceType: "card",
+          resourceId,
+        });
+      } catch (error) {
+        failure = error;
+      }
+
+      expect(failure).toMatchObject({
+        details: { status: 403, resourceType: "card" },
+      });
+      expect((failure as Error).message).not.toContain(resourceId);
+      expect((failure as { details?: object }).details).not.toHaveProperty(
+        "resourceId",
+      );
+      const logs = await output();
+      expect(logs).not.toContain(resourceId);
+      expect(logs).not.toContain("private upstream response");
+      expect(logs).not.toContain("[redacted]");
+    },
+  );
+
   it("uses request-scoped loggers for retry observability", async () => {
     const baseLogger = {
       debug: vi.fn(),
@@ -671,4 +706,257 @@ describe("TrelloClient", () => {
       });
     },
   );
+
+  it("cancels the default rate-limit timer before dispatch", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
+    const client = new TrelloClient(config, {
+      fetcher,
+      rateLimit: { capacity: 1, refillIntervalMs: 60_000 },
+    });
+    const logger = createLogger({ LOG_LEVEL: "silent" });
+    await client.request("/first", OkSchema);
+    const controller = new AbortController();
+    const pending = client.withLogger(
+      logger,
+      () => client.request("/second", OkSchema),
+      controller.signal,
+    );
+    await setImmediate();
+    controller.abort("abort-reason-secret");
+
+    await expect(pending).rejects.toMatchObject({
+      name: "RequestCancelledError",
+      message: "Trello request cancelled before dispatch.",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    const preAborted = new AbortController();
+    preAborted.abort("pre-aborted-secret");
+    await expect(
+      client.withLogger(
+        logger,
+        () => client.request("/never-dispatched", OkSchema),
+        preAborted.signal,
+      ),
+    ).rejects.toMatchObject({
+      name: "RequestCancelledError",
+      message: "Trello request cancelled before dispatch.",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels retry backoff without another fetch or reading the 429 body", async () => {
+    let bodyCancelled = false;
+    const response = new Response(
+      new ReadableStream<Uint8Array>({
+        cancel() {
+          bodyCancelled = true;
+        },
+      }),
+      { status: 429 },
+    );
+    const fetcher = vi.fn<typeof fetch>(async () => response);
+    const client = new TrelloClient(config, {
+      fetcher,
+      retry: { baseDelayMs: 60_000, maxDelayMs: 60_000 },
+    });
+    const controller = new AbortController();
+    const pending = client.withLogger(
+      createLogger({ LOG_LEVEL: "silent" }),
+      () => client.request("/cards/card1", OkSchema, { method: "POST" }),
+      controller.signal,
+    );
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    await setImmediate();
+    controller.abort("abort-reason-secret");
+
+    await expect(pending).rejects.toMatchObject({
+      name: "RequestCancelledError",
+      message: "Request cancelled; Trello may have completed the mutation.",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(bodyCancelled).toBe(true);
+  });
+
+  it("cancels an active upstream request and reports mutation uncertainty safely", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      const signal = init?.signal;
+      if (!(signal instanceof AbortSignal))
+        throw new Error("Missing synthetic request signal");
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        });
+      });
+    });
+    const client = new TrelloClient(config, { fetcher });
+    const controller = new AbortController();
+    const pending = client.withLogger(
+      createLogger({ LOG_LEVEL: "silent" }),
+      () =>
+        client.request("/cards/card1", OkSchema, {
+          method: "POST",
+          resourceType: "card",
+          resourceId: "card1",
+        }),
+      controller.signal,
+    );
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    controller.abort("abort-reason-secret");
+
+    await expect(pending).rejects.toMatchObject({
+      name: "RequestCancelledError",
+      message: "Request cancelled; Trello may have completed the mutation.",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a response body that is still streaming after fetch resolves", async () => {
+    let bodyCancelled = false;
+    let pullStartedResolve: (() => void) | undefined;
+    const pullStarted = new Promise<void>((resolve) => {
+      pullStartedResolve = resolve;
+    });
+    const fetcher = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull() {
+              pullStartedResolve?.();
+              return new Promise<void>(() => undefined);
+            },
+            cancel() {
+              bodyCancelled = true;
+            },
+          }),
+        ),
+    );
+    const client = new TrelloClient(config, { fetcher });
+    const controller = new AbortController();
+    const pending = client.withLogger(
+      createLogger({ LOG_LEVEL: "silent" }),
+      () => client.request("/cards/card1", OkSchema),
+      controller.signal,
+    );
+    await pullStarted;
+    controller.abort("abort-reason-secret");
+
+    await expect(pending).rejects.toBeInstanceOf(RequestCancelledError);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(bodyCancelled).toBe(true);
+  });
+
+  it("passes cancellation through local upload file reads before dispatch", async () => {
+    const uploadRoot = await mkdtemp(
+      join(tmpdir(), "trello-mcp-upload-cancel-"),
+    );
+    const uploadPath = join(uploadRoot, "note.txt");
+    await writeFile(uploadPath, "synthetic upload", "utf8");
+    const fetcher = vi.fn<typeof fetch>(async () => jsonResponse({ ok: true }));
+    const fileReader = vi.fn(
+      (_path: string, options?: { signal?: AbortSignal }) =>
+        new Promise<Buffer<ArrayBuffer>>((_resolve, reject) => {
+          options?.signal?.addEventListener(
+            "abort",
+            () => reject(options.signal?.reason),
+            { once: true },
+          );
+        }),
+    );
+    const client = new TrelloClient(
+      { ...config, TRELLO_ATTACHMENT_UPLOAD_ROOT: uploadRoot },
+      { fetcher, fileReader },
+    );
+    const controller = new AbortController();
+    const pending = client.withLogger(
+      createLogger({ LOG_LEVEL: "silent" }),
+      () =>
+        client.request("/cards/card1/attachments", AttachmentSchema, {
+          method: "POST",
+          file: { filePath: uploadPath },
+        }),
+      controller.signal,
+    );
+    try {
+      await vi.waitFor(() => expect(fileReader).toHaveBeenCalledTimes(1));
+      controller.abort("filesystem-reason-secret");
+      await expect(pending).rejects.toMatchObject({
+        name: "RequestCancelledError",
+      });
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      await rm(uploadRoot, { force: true, recursive: true });
+    }
+  });
+
+  it("keeps concurrent request cancellation scoped to its own call", async () => {
+    const controller = new AbortController();
+    let slowSignal: AbortSignal | null = null;
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = input as URL;
+      if (url.pathname.endsWith("/slow")) {
+        slowSignal = init?.signal ?? null;
+        return new Promise<Response>((_resolve, reject) => {
+          slowSignal?.addEventListener(
+            "abort",
+            () => reject(slowSignal?.reason),
+            { once: true },
+          );
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+    const client = new TrelloClient(config, { fetcher });
+    const logger = createLogger({ LOG_LEVEL: "silent" });
+    const slow = client.withLogger(
+      logger,
+      () => client.request("/slow", OkSchema),
+      controller.signal,
+    );
+    const fast = client.withLogger(logger, () =>
+      client.request("/fast", OkSchema),
+    );
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    controller.abort("one-request-only");
+
+    await expect(slow).rejects.toBeInstanceOf(RequestCancelledError);
+    await expect(fast).resolves.toEqual({ ok: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not expose untrusted error bodies or invalid JSON snippets", async () => {
+    const bodySecret = "private-upstream-body-sentinel";
+    let bodyCancelled = false;
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(bodySecret));
+              controller.close();
+            },
+            cancel() {
+              bodyCancelled = true;
+            },
+          }),
+          { status: 500 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(`${bodySecret} not json`));
+    const client = new TrelloClient(config, { fetcher });
+
+    await expect(
+      client.request("/cards/card1", OkSchema),
+    ).rejects.toMatchObject({
+      message: "Trello API returned HTTP 500.",
+    });
+    await expect(
+      client.request("/cards/card1", OkSchema),
+    ).rejects.toMatchObject({
+      message: "Trello API returned invalid JSON.",
+    });
+    expect(bodyCancelled).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
 });

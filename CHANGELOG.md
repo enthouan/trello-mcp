@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- Add the DNS name or LAN address used by clients to `MCP_ALLOWED_HOSTS` when a wildcard HTTP bind serves direct network clients. A reverse proxy must validate its public Host and forward an allowed Host value. See [HTTP authentication and exposure](https://trello-mcp.com/reference/configuration/#http-authentication-and-exposure).
+- Support the 2026-07-28 MCP revision and legacy 2025-11-25 clients over stdio and Streamable HTTP with the TypeScript SDK v2. See the [MCP client compatibility guide](https://trello-mcp.com/getting-started/compatibility/).
+- Propagate MCP request cancellation through rate-limit waits, retry backoff, and Trello requests. Cancelled writes may still complete upstream, while private free-text values are omitted from client errors and logs. See [Rate limiting and retries](https://trello-mcp.com/guides/how-it-works/#rate-limiting-and-retries).
+
 ## v1.1.0
 
 **Upgrade note.** Before upgrading a tokenless Compose installation, set

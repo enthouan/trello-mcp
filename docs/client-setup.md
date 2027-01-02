@@ -408,9 +408,7 @@ rejects with the `Tool not found` protocol error. It prints only the tool names.
 ```bash
 node --input-type=module - "$TRELLO_MCP_BOARD_ID" "${TRELLO_MCP_URL:-http://127.0.0.1:3000/mcp}" <<'JS'
 import assert from "node:assert/strict";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { Client, ProtocolError, ProtocolErrorCode, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 const [, , boardId, endpoint] = process.argv;
 assert.ok(boardId, "Set TRELLO_MCP_BOARD_ID to a board you can read");
@@ -428,8 +426,8 @@ try {
   assert.ok(!selected.isError, "board_lists failed");
   await assert.rejects(
     client.callTool({ name: "auth_whoami", arguments: {} }),
-    (error) => error instanceof McpError && error.code === ErrorCode.InvalidParams
-      && error.message === "MCP error -32602: Tool not found",
+    (error) => error instanceof ProtocolError && error.code === ProtocolErrorCode.InvalidParams
+      && error.message === "Tool not found",
   );
   console.log(names.join(", "));
 } finally {

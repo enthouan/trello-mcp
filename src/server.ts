@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import {
+  McpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Config } from "./config.js";
 import { TrelloClient } from "./trello/client.js";
@@ -21,60 +23,6 @@ export const serverInfo = {
   ).version,
 };
 
-class ToolCatalogServer extends McpServer {
-  private readonly names: Set<string>;
-
-  constructor(tools: ToolDefinition[]) {
-    super(serverInfo, { capabilities: { tools: {} } });
-    this.names = new Set(tools.map(({ name }) => name));
-  }
-
-  override connect(transport: Transport): Promise<void> {
-    // Check names before the SDK converts handler exceptions into tool results.
-    // Install the guard in start(), after connect wires the protocol callbacks
-    // and before the underlying transport can deliver its first message.
-    const guarded: Transport = {
-      onclose: transport.onclose,
-      onerror: transport.onerror,
-      onmessage: transport.onmessage,
-      get sessionId() {
-        return transport.sessionId;
-      },
-      setProtocolVersion: transport.setProtocolVersion?.bind(transport),
-      send: (message, options) => transport.send(message, options),
-      close: () => transport.close(),
-      start: () => {
-        transport.onclose = guarded.onclose;
-        transport.onerror = guarded.onerror;
-        transport.onmessage = (message, extra) => {
-          if (
-            "id" in message &&
-            "method" in message &&
-            message.method === "tools/call" &&
-            typeof message.params?.name === "string" &&
-            !this.names.has(message.params.name)
-          ) {
-            void transport
-              .send({
-                jsonrpc: "2.0",
-                id: message.id,
-                error: {
-                  code: ErrorCode.InvalidParams,
-                  message: "Tool not found",
-                },
-              })
-              .catch((error: Error) => transport.onerror?.(error));
-            return;
-          }
-          guarded.onmessage?.(message, extra);
-        };
-        return transport.start();
-      },
-    };
-    return super.connect(guarded);
-  }
-}
-
 export type AppServer = {
   mcp: McpServer;
   tools: ToolDefinition[];
@@ -82,6 +30,7 @@ export type AppServer = {
 
 type CreateServerOptions = {
   trello?: TrelloClient;
+  onToolCallStart?: () => () => void;
 };
 
 export function createTrelloClient(
@@ -107,9 +56,33 @@ export function createServer(
   logger: Logger,
   options: CreateServerOptions = {},
 ): AppServer {
-  const mcp = new ToolCatalogServer(config.tools);
+  const mcp = new McpServer(serverInfo, {
+    capabilities: { tools: {} },
+    cacheHints: { "tools/list": { ttlMs: 0, cacheScope: "private" } },
+  });
   const trello = options.trello ?? createTrelloClient(config, logger);
   const tools = config.tools;
+  const names = new Set(tools.map(({ name }) => name));
+
+  // This public SDK middleware runs after protocol-envelope validation and
+  // before tools/call input validation or dispatch. Keep unknown and excluded
+  // tools indistinguishable at the JSON-RPC layer in both protocol eras.
+  mcp.server.use("tools/call", async (request, context, next) => {
+    const params = request.params as Record<string, unknown> | undefined;
+    const name = params?.name;
+    if (typeof name === "string" && !names.has(name)) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "Tool not found",
+      );
+    }
+    const finish = options.onToolCallStart?.();
+    try {
+      return await next(request, context);
+    } finally {
+      finish?.();
+    }
+  });
 
   for (const tool of tools) {
     registerTool(mcp, tool, { trello, logger });
