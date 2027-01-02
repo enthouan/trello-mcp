@@ -160,10 +160,15 @@ describe("independent-project and support content", () => {
       "Do not post secrets",
       "Supported Versions",
       "Threat Model Basics",
-      "v1.0 is the current stable release line",
+      "Unless a maintainer states otherwise, security fixes are supported for main and the latest published release",
+      "Latest published release",
+      "Supported for normal self-hosted deployments",
     ]) {
       expect(routeText(security)).toContain(marker);
     }
+    expect(routeText(security)).not.toContain(
+      "v1.0 is the current stable release line",
+    );
     expect(routeText(security)).not.toContain("pre-1.0");
   });
 });
