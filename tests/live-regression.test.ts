@@ -2,6 +2,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ProtocolProbeEvidence } from "../scripts/lib/protocol-probe.js";
+import { failedProtocolProbeMatrix } from "../scripts/lib/protocol-probe.js";
 import {
   appendLiveRegressionMarkdownSummary,
   formatLiveRegressionMarkdownSummary,
@@ -13,6 +15,7 @@ import {
   parseLiveRegressionArgs,
   runLiveRegressionSuite,
   writeLiveRegressionJsonReport,
+  writeLiveRegressionJsonReportSafely,
 } from "../scripts/live-regression.js";
 import type { SmokeLogEvent, SmokeToolInvoker } from "../scripts/live-smoke.js";
 
@@ -217,6 +220,71 @@ describe("live regression config", () => {
     ).toThrow(LiveRegressionConfigError);
   });
 
+  it("replaces a regression run id that contains a configured credential", () => {
+    const config = loadLiveRegressionConfig(
+      {
+        ...regressionEnv(),
+        TRELLO_LIVE_REGRESSION_RUN_ID: "run-token1-private",
+      },
+      new Date("2026-06-14T10:11:12.123Z"),
+    );
+    expect(config.runId).toBe("local-2026-06-14T10-11-12-123Z");
+    expect(config.runId).not.toContain("token1");
+  });
+
+  it("does not reuse either configured board ref or path data as a run marker", () => {
+    const now = new Date("2026-06-14T10:11:12.123Z");
+    for (const marker of [
+      "run-board1-private",
+      "run-r9BpowfZ-private",
+      "/private/board-path",
+      "https://private.invalid/b/board1?token=secret",
+    ]) {
+      const config = loadLiveRegressionConfig(
+        {
+          ...regressionEnv(),
+          TRELLO_LIVE_REGRESSION_SECONDARY_BOARD_ID: "r9BpowfZ",
+          TRELLO_LIVE_REGRESSION_RUN_ID: marker,
+        },
+        now,
+      );
+      expect(config.runId).toBe("local-2026-06-14T10-11-12-123Z");
+    }
+    const safe = loadLiveRegressionConfig(
+      {
+        ...regressionEnv(),
+        TRELLO_LIVE_REGRESSION_RUN_ID: "release-candidate-12",
+      },
+      now,
+    );
+    expect(safe.runId).toBe("release-candidate-12");
+  });
+
+  it("does not echo unknown CLI, tool, or domain values", () => {
+    const sentinel = "https://private.invalid/?token=synthetic-cli-secret";
+    for (const action of [
+      () => parseLiveRegressionArgs([`--${sentinel}`]),
+      () =>
+        loadLiveRegressionConfig(regressionEnv(), new Date(), {
+          domains: [sentinel],
+        }),
+      () =>
+        loadLiveRegressionConfig(regressionEnv(), new Date(), {
+          tools: [sentinel],
+        }),
+    ]) {
+      let failure: unknown;
+      try {
+        action();
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(LiveRegressionConfigError);
+      expect((failure as Error).message).not.toContain(sentinel);
+      expect((failure as Error).message).not.toContain("synthetic-cli-secret");
+    }
+  });
+
   it("rejects non-board URLs without echoing credential query strings or contacting Trello", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     const credentialUrl =
@@ -345,6 +413,7 @@ describe("live regression suite", () => {
     expect(fake.state.cards.size).toBe(0);
     expect(fake.state.labels.size).toBe(0);
     expect(fake.state.attachments.size).toBe(0);
+    expect(result.created.attachments).toHaveLength(1);
     expect(
       Array.from(fake.state.lists.values()).every((list) => list.closed),
     ).toBe(true);
@@ -437,11 +506,7 @@ describe("live regression suite", () => {
     expect(result.failures).toEqual([
       "Configured live regression board must be public when TRELLO_LIVE_REQUIRE_PUBLIC_BOARD=1.",
     ]);
-    expect(fake.calls.map(({ name }) => name)).toEqual([
-      "auth_whoami",
-      "auth_token_info",
-      "board_get",
-    ]);
+    expect(fake.calls.map(({ name }) => name)).toEqual(["board_get"]);
     expect(fake.state.cards.size).toBe(0);
     expect(fake.state.labels.size).toBe(0);
     expect(fake.state.lists.size).toBe(0);
@@ -474,9 +539,127 @@ describe("live regression suite", () => {
     expect(result.failures).toEqual([
       "Configured secondary live regression board must be public when TRELLO_LIVE_REQUIRE_PUBLIC_BOARD=1.",
     ]);
-    expect(fake.calls.map(({ name }) => name)).not.toContain("list_create");
-    expect(fake.calls.map(({ name }) => name)).not.toContain(
-      "list_move_to_board",
+    const calls = fake.calls.map(({ name }) => name);
+    expect(calls.slice(0, 3)).toEqual([
+      "board_get",
+      "list_boards",
+      "board_get",
+    ]);
+    expect(
+      calls.some((name) =>
+        [
+          "auth_whoami",
+          "auth_token_info",
+          "list_create",
+          "list_move_to_board",
+        ].includes(name),
+      ),
+    ).toBe(false);
+    expect(result.cleanup.attempted).toEqual([]);
+    expect(result.cleanup.verificationStatus).toBe("not_run");
+  });
+
+  it("checks both hosted boards before probing or identity output and blocks writes on probe failure", async () => {
+    const fake = createFakeRegressionInvoker();
+    let probeBoard: string | undefined;
+    let thrown: unknown;
+    try {
+      await runLiveRegressionSuite({
+        boardRef: "board1",
+        invoke: fake.invoke,
+        requirePublicBoard: true,
+        runId: "public-probe-failure",
+        secondaryBoardRef: "board2",
+        tools: ["list_create"],
+        protocolProbe: async (boardId) => {
+          probeBoard = boardId;
+          return failedProtocolProbeMatrix("call");
+        },
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(LiveRegressionRunError);
+    const result = (thrown as LiveRegressionRunError).result;
+    expect(probeBoard).toBe("board1");
+    expect(fake.calls.map(({ name }) => name)).toEqual([
+      "board_get",
+      "list_boards",
+      "board_get",
+    ]);
+    expect(result.protocolEvidence).toHaveLength(4);
+    expect(result.primaryBoardStatus).toBe("resolved");
+    expect(result.secondaryBoardStatus).toBe("resolved");
+    expect(result.cleanup.attempted).toEqual([]);
+    expect(result.cleanup.verificationStatus).toBe("not_run");
+    expect(fake.state.lists.size).toBe(0);
+    const output = formatLiveRegressionReport(result);
+    expect(output).not.toContain("board1");
+    expect(output).not.toContain("board2");
+    expect(output).toContain("stdio/legacy unknown unknown failed (call)");
+  });
+
+  it("sanitizes incomplete, duplicate, and unexpected protocol evidence before reports", async () => {
+    const fake = createFakeRegressionInvoker();
+    const evidence = [
+      {
+        mode: "legacy",
+        protocolEra: "legacy",
+        protocolVersion: "2025-11-25",
+        status: "passed",
+        transport: "stdio",
+        toolCount: 1,
+      },
+      {
+        mode: "legacy",
+        protocolEra: "legacy",
+        protocolVersion: "2025-11-25",
+        status: "passed",
+        transport: "stdio",
+        toolCount: 1,
+      },
+      {
+        mode: "modern",
+        protocolEra: "modern",
+        protocolVersion: "sentinel-protocol-secret",
+        status: "passed",
+        transport: "http",
+        toolCount: 2,
+        failureStage: "unexpected-sentinel",
+        privateExtra: "sentinel-extra-secret",
+      },
+    ] as unknown as ProtocolProbeEvidence[];
+    let thrown: unknown;
+    try {
+      await runLiveRegressionSuite({
+        boardRef: "board1",
+        domains: ["lists"],
+        invoke: fake.invoke,
+        runId: "malformed-evidence",
+        tools: ["list_create"],
+        protocolProbe: async () => evidence,
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(LiveRegressionRunError);
+    const result = (thrown as LiveRegressionRunError).result;
+    expect(result.cleanup.attempted).toEqual([]);
+    expect(result.protocolEvidence).toHaveLength(3);
+    const outputs = [
+      formatLiveRegressionReport(result),
+      formatLiveRegressionMarkdownSummary(result),
+      JSON.stringify(result.protocolEvidence),
+    ];
+    for (const output of outputs) {
+      expect(output).not.toContain("sentinel-protocol-secret");
+      expect(output).not.toContain("sentinel-extra-secret");
+    }
+    expect(outputs[0]).toContain("matrix failed");
+    expect(outputs[1]).toContain("matrix failed");
+    expect(JSON.stringify(result.protocolEvidence)).not.toContain(
+      "privateExtra",
     );
   });
 
@@ -895,6 +1078,7 @@ describe("live regression suite", () => {
       ]),
     );
     expect(fake.state.attachments.size).toBe(0);
+    expect(result.created.attachments).toHaveLength(2);
   });
 
   it("runs cleanup after an intermediate failure and reports the failed run", async () => {
@@ -991,10 +1175,10 @@ describe("live regression suite", () => {
       expect(output).not.toContain("workspace-name w");
       expect(output).not.toContain("display-name W");
       expect(output).not.toContain("unlearned-private-value");
-      expect(output).toContain(
-        "Live Trello tool invocation failed: card_member_remove.",
-      );
+      expect(output).not.toContain(failureMessage);
     }
+    expect(outputs[0]).toContain("Tool invocation failed: card_member_remove.");
+    expect(outputs[1]).toContain("Tool invocation failed: card_member_remove.");
     const terminalReport = [
       formatLiveRegressionReport(result),
       ...result.failures.map((failure) => `Failure: ${failure}`),
@@ -1116,6 +1300,85 @@ describe("live regression suite", () => {
     expect(fake.state.cards.size).toBe(0);
   });
 
+  it("reports an untracked artifact as unresolved when its cleanup fails", async () => {
+    const fake = createFakeRegressionInvoker({
+      failAfterCreateOn: "list_create",
+      failOn: "list_archive",
+    });
+    let thrown: unknown;
+    try {
+      await runLiveRegressionSuite({
+        boardRef: "board1",
+        domains: ["lists"],
+        invoke: fake.invoke,
+        runId: "failed-untracked-cleanup",
+        tools: ["list_create"],
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(LiveRegressionRunError);
+    const result = (thrown as LiveRegressionRunError).result;
+    expect(result.cleanup.failures.length).toBeGreaterThan(0);
+    expect(result.cleanup.remainingOpenArtifacts).toHaveLength(1);
+    expect(result.cleanup.verificationStatus).toBe("failed");
+    expect(result.verified).not.toContain(
+      "cleanup recovered 1 untracked prefix-matched regression artifacts",
+    );
+    expect(formatLiveRegressionReport(result)).toContain(
+      "Cleanup verification: failed (1 reported)",
+    );
+  });
+
+  it("omits private board refs from untracked cleanup discovery log callbacks", async () => {
+    const fake = createFakeRegressionInvoker({
+      failAfterCreateOn: "list_create",
+      failOn: "board_cards",
+    });
+    const logs: SmokeLogEvent[] = [];
+    let thrown: unknown;
+    try {
+      await runLiveRegressionSuite({
+        boardRef: "board1",
+        domains: ["lists"],
+        invoke: fake.invoke,
+        log: (event) => logs.push(event),
+        runId: "cleanup-log-private-board",
+        tools: ["list_create"],
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(LiveRegressionRunError);
+    const result = (thrown as LiveRegressionRunError).result;
+    expect(result.cleanup.failures).toContain(
+      "discover untracked regression artifacts on configured board: Live Trello tool invocation failed: board_cards.",
+    );
+    expect(JSON.stringify(logs)).not.toContain("board1");
+    expect(JSON.stringify(result.cleanup.failures)).not.toContain("board1");
+  });
+
+  it("verifies cleanup on both public boards for a create-only selection", async () => {
+    const fake = createFakeRegressionInvoker();
+    const result = await runLiveRegressionSuite({
+      boardRef: "board1",
+      domains: ["lists"],
+      invoke: fake.invoke,
+      requirePublicBoard: true,
+      runId: "create-only-secondary",
+      secondaryBoardRef: "board2",
+      tools: ["list_create"],
+    });
+    expect(result.cleanup.verificationStatus).toBe("passed");
+    expect(result.cleanup.boardVerification).toEqual([
+      { board: "primary", status: "passed" },
+      { board: "secondary", status: "passed" },
+    ]);
+    expect([...fake.state.lists.values()].every((list) => list.closed)).toBe(
+      true,
+    );
+  });
+
   it("formats and writes human-readable and JSON reports", async () => {
     const fake = createFakeRegressionInvoker();
     const result = await runLiveRegressionSuite({
@@ -1131,7 +1394,7 @@ describe("live regression suite", () => {
     expect(report).toContain("covered:");
     expect(report).toContain("skipped: card_attachment_upload");
     expect(report).toContain(
-      "Cleanup verification: no open regression artifacts found",
+      "Cleanup verification: passed with no remaining artifacts",
     );
 
     const summary = formatLiveRegressionMarkdownSummary(result);
@@ -1158,7 +1421,8 @@ describe("live regression suite", () => {
     );
     expect(failedSummary).toContain("**Result:** Failed");
     expect(failedSummary).toContain("### Failures");
-    expect(failedSummary).toContain("[redacted] failure");
+    expect(failedSummary).toContain("Live regression validation failed.");
+    expect(failedSummary).not.toContain("secret-key");
     expect(failedSummary).toContain("### Missing Live Coverage");
 
     const dir = await mkdtemp(join(tmpdir(), "trello-mcp-live-regression-"));
@@ -1166,15 +1430,27 @@ describe("live regression suite", () => {
     const jsonPath = join(dir, "report.json");
     await writeLiveRegressionJsonReport(result, jsonPath);
     const parsed = JSON.parse(await readFile(jsonPath, "utf8")) as {
+      coverage: unknown[];
+      coverageMode: string;
+      createdCounts: { attachments: number };
       runId: string;
     };
     expect(parsed.runId).toBe("report");
+    expect(parsed.coverageMode).toBe("direct-handler");
+    expect(parsed.coverage).toEqual(result.coverage);
+    expect(parsed.createdCounts.attachments).toBe(1);
+    const jsonText = await readFile(jsonPath, "utf8");
+    expect(jsonText).not.toContain("board1");
+    expect(jsonText).not.toContain("Live Regression Board");
 
     const summaryPath = join(dir, "summary.md");
     await appendLiveRegressionMarkdownSummary(result, summaryPath);
     expect(await readFile(summaryPath, "utf8")).toContain(
       "## Live Trello Regression",
     );
+    await expect(
+      writeLiveRegressionJsonReportSafely(result, dir),
+    ).resolves.toBe(false);
   });
 });
 

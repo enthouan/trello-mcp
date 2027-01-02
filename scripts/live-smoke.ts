@@ -5,6 +5,14 @@ import { TrelloClient } from "../src/trello/client.js";
 import { allTools } from "../src/trello/tools.js";
 import { createLogger, type Logger } from "../src/utils/logger.js";
 import type { ToolDefinition } from "../src/utils/tool.js";
+import {
+  failedProtocolProbeMatrix,
+  formatProtocolProbeSummary,
+  type ProtocolProbeEvidence,
+  protocolProbeMatrixPassed,
+  runProtocolProbeMatrix,
+  sanitizeProtocolProbeEvidence,
+} from "./lib/protocol-probe.js";
 
 const OPT_IN_VALUES = new Set(["1", "true", "yes"]);
 const LOG_LEVELS = [
@@ -49,11 +57,13 @@ export type SmokeArtifact = {
 
 export type LiveSmokeResult = {
   board: SmokeArtifact;
+  boardResolved: boolean;
   cleanup: {
     attempted: string[];
     completed: string[];
     failures: string[];
     remainingOpenArtifacts: string[];
+    verificationStatus: "not_run" | "passed" | "failed";
   };
   created: {
     cards: SmokeArtifact[];
@@ -63,6 +73,7 @@ export type LiveSmokeResult = {
     lists: SmokeArtifact[];
   };
   failures: string[];
+  protocolEvidence: ProtocolProbeEvidence[];
   runId: string;
   verified: string[];
 };
@@ -70,6 +81,7 @@ export type LiveSmokeResult = {
 type TrackedState = {
   memberIdentifiers: Set<string>;
   boardResolved?: boolean;
+  writesStarted?: boolean;
   cardId?: string;
   labelApplied?: boolean;
   labelId?: string;
@@ -134,7 +146,11 @@ export function loadLiveSmokeConfig(
     boardRef: boardRef as string,
     logLevel: parseLogLevel(env.LOG_LEVEL),
     requirePublicBoard: isOptedIn(env.TRELLO_LIVE_REQUIRE_PUBLIC_BOARD),
-    runId: smokeRunId(env.TRELLO_LIVE_SMOKE_RUN_ID, now),
+    runId: smokeRunId(env.TRELLO_LIVE_SMOKE_RUN_ID, now, [
+      apiKey,
+      token,
+      boardRef,
+    ]),
   };
 
   const uploadRoot = nonEmpty(env.TRELLO_ATTACHMENT_UPLOAD_ROOT);
@@ -179,6 +195,7 @@ export async function runLiveSmokeFlow(options: {
   boardRef: string;
   invoke: SmokeToolInvoker;
   log?: (event: SmokeLogEvent) => void;
+  protocolProbe?: (boardId: string) => Promise<ProtocolProbeEvidence[]>;
   requirePublicBoard?: boolean;
   runId: string;
 }): Promise<LiveSmokeResult> {
@@ -192,6 +209,7 @@ async function runLiveSmokeFlowWithSafeInvoker(options: {
   boardRef: string;
   invoke: SmokeToolInvoker;
   log?: (event: SmokeLogEvent) => void;
+  protocolProbe?: (boardId: string) => Promise<ProtocolProbeEvidence[]>;
   requirePublicBoard?: boolean;
   runId: string;
 }): Promise<LiveSmokeResult> {
@@ -211,20 +229,6 @@ async function runLiveSmokeFlowWithSafeInvoker(options: {
   });
 
   try {
-    const authMember = await objectResult(
-      options.invoke("auth_whoami", {
-        fields: "username,fullName,initials,avatarUrl",
-      }),
-      "auth_whoami",
-    );
-    const memberId = stringField(authMember, "id", "auth_whoami");
-    rememberMemberIdentifiers(state, authMember);
-    state.memberId = memberId;
-
-    await options.invoke("auth_token_info", {
-      fields: "identifier,idMember,dateExpires,permissions",
-    });
-
     const board = await objectResult(
       options.invoke("board_get", {
         boardId: boardRef,
@@ -243,8 +247,8 @@ async function runLiveSmokeFlowWithSafeInvoker(options: {
       throw new Error("Configured live smoke board is closed.");
     }
     result.board = { id: boardId, name: boardName };
+    result.boardResolved = true;
     state.boardResolved = true;
-    verify(result, `authenticated and resolved board ${boardName}`);
 
     const visibleBoards = await arrayResult(
       options.invoke("list_boards", {
@@ -254,6 +258,23 @@ async function runLiveSmokeFlowWithSafeInvoker(options: {
       "list_boards",
     );
     assertContainsId(visibleBoards, boardId, "list_boards");
+
+    await runConfiguredProtocolProbes(options, result, boardId);
+
+    const authMember = await objectResult(
+      options.invoke("auth_whoami", {
+        fields: "username,fullName,initials,avatarUrl",
+      }),
+      "auth_whoami",
+    );
+    const memberId = stringField(authMember, "id", "auth_whoami");
+    rememberMemberIdentifiers(state, authMember);
+    state.memberId = memberId;
+
+    await options.invoke("auth_token_info", {
+      fields: "identifier,idMember,dateExpires,permissions",
+    });
+    verify(result, "authenticated and resolved the configured board");
 
     await options.invoke("board_field_get", { boardId, field: "name" });
     await options.invoke("board_custom_fields", { boardId });
@@ -306,6 +327,7 @@ async function runLiveSmokeFlowWithSafeInvoker(options: {
       `read board discovery data (${existingLists.length} existing open lists)`,
     );
 
+    state.writesStarted = true;
     const primaryList = await createSmokeList(
       options.invoke,
       result,
@@ -658,7 +680,7 @@ async function runLiveSmokeFlowWithSafeInvoker(options: {
     });
   }
 
-  if (hasResolvedBoard(state)) {
+  if (hasResolvedBoard(state) && state.writesStarted) {
     await verifyNoOpenArtifacts(
       options.invoke,
       result,
@@ -666,6 +688,8 @@ async function runLiveSmokeFlowWithSafeInvoker(options: {
       state,
       options.log,
     );
+  } else {
+    result.cleanup.verificationStatus = "not_run";
   }
 
   if (
@@ -683,32 +707,46 @@ async function runLiveSmokeFlowWithSafeInvoker(options: {
   options.log?.({
     level: "info",
     message: "Live Trello smoke test completed",
-    details: { boardId: result.board.id, runId: result.runId },
+    details: { runId: result.runId },
   });
   return result;
 }
 
 export function formatLiveSmokeSummary(result: LiveSmokeResult): string {
+  const protocol = formatProtocolEvidence(result.protocolEvidence);
+  const cleanupStatus =
+    result.cleanup.verificationStatus === "passed"
+      ? "passed with no remaining artifacts"
+      : result.cleanup.verificationStatus === "failed"
+        ? `failed (${result.cleanup.remainingOpenArtifacts.length} reported)`
+        : "not run";
   return [
     `Live Trello smoke test run ${result.runId}`,
-    `Board: ${result.board.name} (${result.board.id})`,
+    `Configured board: ${result.boardResolved ? "resolved" : "unresolved"}`,
+    `MCP transport probes: ${protocol}`,
     `Created: ${result.created.lists.length} lists, ${result.created.cards.length} cards, ${result.created.labels.length} labels, ${result.created.checklists.length} checklists, ${result.created.checklistItems.length} checklist items`,
-    `Verified: ${result.verified.join("; ")}`,
     `Cleanup: ${result.cleanup.completed.length}/${result.cleanup.attempted.length} steps completed`,
-    result.cleanup.remainingOpenArtifacts.length === 0
-      ? "Cleanup verification: no open smoke artifacts found"
-      : `Cleanup verification: remaining artifacts: ${result.cleanup.remainingOpenArtifacts.join(", ")}`,
+    `Cleanup verification: ${cleanupStatus}`,
+    `Failures: ${result.failures.length}; cleanup failures: ${result.cleanup.failures.length}`,
   ].join("\n");
+}
+
+function formatProtocolEvidence(
+  evidence: readonly ProtocolProbeEvidence[],
+): string {
+  return formatProtocolProbeSummary(evidence);
 }
 
 function emptyResult(runId: string, boardRef: string): LiveSmokeResult {
   return {
     board: { id: boardRef, name: "unknown" },
+    boardResolved: false,
     cleanup: {
       attempted: [],
       completed: [],
       failures: [],
       remainingOpenArtifacts: [],
+      verificationStatus: "not_run",
     },
     created: {
       cards: [],
@@ -718,6 +756,7 @@ function emptyResult(runId: string, boardRef: string): LiveSmokeResult {
       lists: [],
     },
     failures: [],
+    protocolEvidence: [],
     runId,
     verified: [],
   };
@@ -725,6 +764,26 @@ function emptyResult(runId: string, boardRef: string): LiveSmokeResult {
 
 function hasResolvedBoard(state: TrackedState): boolean {
   return state.boardResolved === true;
+}
+
+async function runConfiguredProtocolProbes(
+  options: {
+    protocolProbe?: (boardId: string) => Promise<ProtocolProbeEvidence[]>;
+  },
+  result: LiveSmokeResult,
+  boardId: string,
+): Promise<void> {
+  if (!options.protocolProbe) return;
+  try {
+    result.protocolEvidence = sanitizeProtocolProbeEvidence(
+      await options.protocolProbe(boardId),
+    );
+  } catch {
+    result.protocolEvidence = failedProtocolProbeMatrix();
+  }
+  if (!protocolProbeMatrixPassed(result.protocolEvidence)) {
+    throw new Error("Required MCP transport protocol probes did not pass.");
+  }
 }
 
 async function createSmokeList(
@@ -785,26 +844,18 @@ async function cleanupLiveArtifacts(options: {
   }
 
   for (const label of [...result.created.labels].reverse()) {
-    await cleanupStep(
-      result,
-      options.log,
-      state,
-      `delete smoke label ${label.id}`,
-      () => invoke("label_delete", { labelId: label.id }),
+    await cleanupStep(result, options.log, state, "delete smoke label", () =>
+      invoke("label_delete", { labelId: label.id }),
     );
   }
 
   for (const card of [...result.created.cards].reverse()) {
-    await cleanupStep(
-      result,
-      options.log,
-      state,
-      `delete smoke card ${card.id}`,
-      () => invoke("card_delete", { cardId: card.id }),
+    await cleanupStep(result, options.log, state, "delete smoke card", () =>
+      invoke("card_delete", { cardId: card.id }),
     );
   }
 
-  if (hasResolvedBoard(state)) {
+  if (hasResolvedBoard(state) && state.writesStarted) {
     await cleanupUntrackedOpenArtifacts({
       invoke,
       ...(options.log ? { log: options.log } : {}),
@@ -815,12 +866,8 @@ async function cleanupLiveArtifacts(options: {
   }
 
   for (const list of [...result.created.lists].reverse()) {
-    await cleanupStep(
-      result,
-      options.log,
-      state,
-      `archive smoke list ${list.id}`,
-      () => invoke("list_archive", { closed: true, listId: list.id }),
+    await cleanupStep(result, options.log, state, "archive smoke list", () =>
+      invoke("list_archive", { closed: true, listId: list.id }),
     );
   }
 }
@@ -882,13 +929,14 @@ async function cleanupUntrackedOpenArtifacts(options: {
   const untrackedLabels = untrackedArtifacts(labels, prefix, trackedLabelIds);
   const untrackedCards = untrackedArtifacts(openCards, prefix, trackedCardIds);
   const untrackedLists = untrackedArtifacts(openLists, prefix, trackedListIds);
+  const completedBefore = result.cleanup.completed.length;
 
   for (const label of untrackedLabels.reverse()) {
     await cleanupStep(
       result,
       options.log,
       state,
-      `delete untracked smoke label ${label.id}`,
+      "delete untracked smoke label",
       () => invoke("label_delete", { labelId: label.id }),
     );
   }
@@ -898,7 +946,7 @@ async function cleanupUntrackedOpenArtifacts(options: {
       result,
       options.log,
       state,
-      `delete untracked smoke card ${card.id}`,
+      "delete untracked smoke card",
       () => invoke("card_delete", { cardId: card.id }),
     );
   }
@@ -908,13 +956,12 @@ async function cleanupUntrackedOpenArtifacts(options: {
       result,
       options.log,
       state,
-      `archive untracked smoke list ${list.id}`,
+      "archive untracked smoke list",
       () => invoke("list_archive", { closed: true, listId: list.id }),
     );
   }
 
-  const recovered =
-    untrackedLabels.length + untrackedCards.length + untrackedLists.length;
+  const recovered = result.cleanup.completed.length - completedBefore;
   if (recovered > 0) {
     verify(
       result,
@@ -952,6 +999,7 @@ async function verifyNoOpenArtifacts(
   state: TrackedState,
   log?: (event: SmokeLogEvent) => void,
 ): Promise<void> {
+  result.cleanup.verificationStatus = "failed";
   try {
     const [openLists, openCards, labels] = await Promise.all([
       arrayResult(
@@ -986,6 +1034,7 @@ async function verifyNoOpenArtifacts(
       ...matchingNames(labels, prefix, "label"),
     );
     if (result.cleanup.remainingOpenArtifacts.length === 0) {
+      result.cleanup.verificationStatus = "passed";
       verify(
         result,
         "cleanup verification found no open temp lists, cards, or labels",
@@ -1191,9 +1240,22 @@ function boardIdentifier(value: string, source: string): string {
   );
 }
 
-function smokeRunId(value: string | undefined, now: Date): string {
+function smokeRunId(
+  value: string | undefined,
+  now: Date,
+  secrets: readonly (string | undefined)[] = [],
+): string {
+  const supplied = nonEmpty(value);
+  const safeSupplied =
+    supplied &&
+    !/[?&#=@%:]/.test(supplied) &&
+    !supplied.includes("/") &&
+    !supplied.includes("\\") &&
+    !secrets.some((secret) => secret && supplied.includes(secret))
+      ? supplied
+      : undefined;
   const raw =
-    nonEmpty(value) ??
+    safeSupplied ??
     `local-${now.toISOString().replaceAll(":", "-").replaceAll(".", "-")}`;
   return raw.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 80);
 }
@@ -1286,19 +1348,20 @@ function replaceIdentifier(
   );
 }
 
-function redactedMessage(error: unknown, secrets: readonly string[]): string {
-  let message = errorMessage(error);
-  for (const secret of secrets) {
-    if (secret.length > 0) {
-      message = message.replaceAll(secret, "[redacted]");
-    }
-  }
-  return message;
-}
-
 function printEvent(event: SmokeLogEvent): void {
-  const detailText = event.details ? ` ${JSON.stringify(event.details)}` : "";
-  const line = `[${event.level}] ${event.message}${detailText}`;
+  const message =
+    event.message === "Starting live Trello smoke test"
+      ? "Starting live Trello smoke test"
+      : event.message === "Live smoke test completed"
+        ? "Live smoke test completed"
+        : event.message.startsWith("Verified ")
+          ? "Verified a live smoke scenario"
+          : event.message === "Cleanup step failed" ||
+              event.message === "Untracked cleanup discovery failed" ||
+              event.message === "Cleanup verification failed"
+            ? event.message
+            : "Live smoke validation event";
+  const line = `[${event.level}] ${message}`;
   if (event.level === "error") {
     console.error(line);
   } else {
@@ -1330,13 +1393,20 @@ async function main(): Promise<void> {
   }
   const trello = new TrelloClient(clientConfig);
   const invoke = createLiveToolInvoker({ logger, trello });
-  const secrets = [config.TRELLO_API_KEY, config.TRELLO_TOKEN];
 
   try {
     const result = await runLiveSmokeFlow({
       boardRef: config.boardRef,
       invoke,
       log: printEvent,
+      protocolProbe: (boardId) =>
+        runProtocolProbeMatrix({
+          boardId,
+          credentials: {
+            TRELLO_API_KEY: config.TRELLO_API_KEY,
+            TRELLO_TOKEN: config.TRELLO_TOKEN,
+          },
+        }),
       requirePublicBoard: config.requirePublicBoard,
       runId: config.runId,
     });
@@ -1344,16 +1414,10 @@ async function main(): Promise<void> {
   } catch (error) {
     if (error instanceof LiveSmokeRunError) {
       console.error(formatLiveSmokeSummary(error.result));
-      for (const failure of error.result.failures) {
-        console.error(`Failure: ${redactedMessage(failure, secrets)}`);
-      }
-      for (const failure of error.result.cleanup.failures) {
-        console.error(`Cleanup failure: ${redactedMessage(failure, secrets)}`);
-      }
       process.exitCode = 1;
       return;
     }
-    console.error(redactedMessage(error, secrets));
+    console.error("Live smoke failed before a sanitized report was available.");
     process.exitCode = 1;
   }
 }

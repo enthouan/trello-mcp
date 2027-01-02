@@ -260,8 +260,49 @@ selection and client-specific configuration. Keep Trello credentials in the
 `/mcp` endpoint and, when `MCP_AUTH_TOKEN` is enabled, a supported bearer-header
 configuration.
 
+The server uses TypeScript MCP SDK v2, which is separate from the date-based
+protocol revision negotiated by each client. Legacy clients use protocol
+`2025-11-25` and sessionful HTTP. Modern clients use `2026-07-28` and stateless
+HTTP. Both work over stdio. Successful tool calls include JSON text and
+validated structured content. Legacy clients receive an object-compatible
+projection for array and primitive results, including every `board_field_get`
+value.
+
 Check [MCP client compatibility](docs/mcp-client-compatibility.md) for launch
 requirements, client-specific limitations and safe discovery with `tools/list`.
+
+## Verify a local package or image
+
+After installing a locally packed artifact in an isolated directory, exercise
+the compiled server over explicit legacy and modern stdio and Streamable HTTP
+with synthetic credentials and intercepted Trello responses:
+
+```bash
+corepack pnpm compat:artifact --package-dir /path/to/installed-package
+```
+
+For a local production image built as `trello-mcp`, mount only the harness and
+its dependencies read-only. The container has no network except its own
+loopback, and the probe still runs with the image's Node process:
+
+```bash
+docker run --rm --pull=never --network=none --read-only --no-healthcheck \
+  --cap-drop=ALL --security-opt=no-new-privileges \
+  --tmpfs /tmp:size=64m,nosuid,nodev,noexec \
+  --mount type=bind,source="$PWD/node_modules",target=/harness/node_modules,readonly \
+  --mount type=bind,source="$PWD/package.json",target=/harness/package.json,readonly \
+  --mount type=bind,source="$PWD/tsconfig.json",target=/harness/tsconfig.json,readonly \
+  --mount type=bind,source="$PWD/scripts",target=/harness/scripts,readonly \
+  --mount type=bind,source="$PWD/src",target=/harness/src,readonly \
+  --mount type=bind,source="$PWD/tests/fixtures",target=/harness/tests/fixtures,readonly \
+  --workdir=/harness --entrypoint=node trello-mcp \
+  /harness/node_modules/tsx/dist/cli.mjs \
+  /harness/scripts/artifact-compatibility.ts --package-dir /app
+```
+
+The harness requires exactly four intercepted reads total, one for each
+protocol and transport combination, before it reports success. It does not
+publish an image or contact Trello.
 
 ## Environment
 
@@ -308,6 +349,9 @@ For failed startup, see
 
 Normal tests are mocked and offline. `corepack pnpm test`, `corepack pnpm test:coverage`, and the default CI workflow never require Trello credentials and never contact Trello.
 
+The smoke and regression runners launch the compiled server for read-only
+protocol probes. Run `corepack pnpm build` before either local live command.
+
 For release validation against real Trello, use the explicit live smoke command:
 
 ```bash
@@ -329,6 +373,7 @@ Safety model:
 - The harness creates uniquely named temporary lists, one card, one label, one checklist, one checklist item, and one comment. It deletes the card and label, archives the temporary lists, and verifies that no open temporary lists, cards, or labels remain.
 - Cleanup runs even when an intermediate validation step fails. It also searches for uniquely prefixed lists, cards, and labels that Trello created before a response validation failure could track them. Cleanup failures are reported and cause the command to fail.
 - The harness invokes the existing tool handlers with a real `TrelloClient`, so tool input validation, Trello response validation, retry/rate-limit handling, and credential redaction stay on the normal code path.
+- After the public-board check and before identity output or writes, it runs genuine read-only MCP probes over stdio and Streamable HTTP with explicit legacy and modern protocol modes. The report records only the transport, mode, negotiated era and version, tool count, and a fixed failure stage.
 - The harness does not log API keys, tokens, credential-bearing URLs, raw environment objects, or raw request data.
 
 The smoke flow validates representative v1.0 workflows:
@@ -357,7 +402,7 @@ Use `TRELLO_LIVE_REGRESSION_BOARD_URL` instead of `TRELLO_LIVE_REGRESSION_BOARD_
 
 Set `TRELLO_LIVE_REQUIRE_PUBLIC_BOARD=1` when output or the JSON report may be published. The harness then verifies Trello reports every configured board as public before recording its identity or performing writes. Local private disposable-board runs can omit this flag and keep their output private.
 
-Set `TRELLO_LIVE_REGRESSION_SECONDARY_BOARD_ID` or `TRELLO_LIVE_REGRESSION_SECONDARY_BOARD_URL` when you want live coverage for cross-board list moves. The secondary board is optional for local runs; when it is absent, `list_move_to_board` is reported as an intentional runtime skip instead of missing coverage. When it is present, the suite resolves it with `board_get`, confirms the token can see it through `list_boards`, verifies it is open and different from the primary board, then moves only disposable lists between the two boards.
+Set `TRELLO_LIVE_REGRESSION_SECONDARY_BOARD_ID` or `TRELLO_LIVE_REGRESSION_SECONDARY_BOARD_URL` when you want live coverage for cross-board list moves. The secondary board is optional for local runs; when it is absent, `list_move_to_board` is reported as an intentional runtime skip instead of missing coverage. A local focused run that does not include cross-board moves leaves the secondary board unresolved. Full runs and hosted public-board validation check both configured boards before protocol probes, identity output, or writes. When it is present, the suite resolves it with `board_get`, confirms the token can see it through `list_boards`, verifies it is open and different from the primary board, then moves only disposable lists between the two boards.
 
 Targeted runs are useful when debugging a domain or one tool:
 
@@ -395,6 +440,13 @@ Set `TRELLO_LIVE_REGRESSION_REPORT_JSON=reports/live-regression.json` to emit a 
 - `unsupported`: non-goal live cases that are intentionally outside regression coverage, such as `board_create`.
 - `missing`: selected public tools with no regression coverage classification. Missing coverage fails the command so new public tools do not silently disappear from release validation.
 - cleanup status, including attempted/completed cleanup steps and any remaining prefix-matched open artifacts.
+- a separate transport-probe matrix for legacy 2025-11-25 and modern 2026-07-28 clients over stdio and Streamable HTTP, including observed era, version, and fixed failure stage. These read-only probes are distinct from the direct-handler coverage above.
+
+The JSON report keeps `coverage` for direct-handler results and marks it with
+`coverageMode: "direct-handler"`. `protocolEvidence` holds the separate MCP
+transport probes. Board identity and created artifact details are represented
+by status fields and counts, so consumers that used the former identity-bearing
+fields should switch to those safe fields.
 
 Regression safety model:
 

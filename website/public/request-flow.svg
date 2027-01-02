@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620" role="img" aria-labelledby="title description">
   <title id="title">How a trello-mcp tool call travels</title>
-  <desc id="description">An MCP client sends a typed tool call to trello-mcp over local stdio or sessionful Streamable HTTP. trello-mcp validates the input, reads the Trello API key and token from its environment, calls the Trello REST API, validates the response, and returns a result. Trello remains the source of truth.</desc>
+  <desc id="description">MCP clients use stdio for either protocol era, sessionful Streamable HTTP for legacy 2025 clients, and stateless Streamable HTTP for modern 2026-07-28 clients. trello-mcp validates typed inputs and outputs, keeps Trello credentials at the REST boundary, and returns JSON text with structured content. Trello remains the source of truth.</desc>
   <defs>
     <style>
       :root {
@@ -93,16 +93,18 @@
   <text x="69" y="220" class="node-title">MCP client</text>
   <text x="69" y="255" class="node-copy">Prompt, approvals, and</text>
   <text x="69" y="281" class="node-copy">presentation of tool results</text>
-  <rect class="detail-box" x="69" y="316" width="252" height="60" rx="8" />
-  <text x="85" y="341" class="detail-title">Transport</text>
-  <text x="85" y="363" class="detail-copy">Local stdio · Sessionful HTTP</text>
+  <rect class="detail-box" x="69" y="307" width="252" height="85" rx="8" data-flow-transport-card="true" />
+  <text x="85" y="326" class="detail-title" data-flow-transport-label="true">Protocol and transport</text>
+  <text x="85" y="344" class="detail-copy" data-flow-transport-label="true">stdio: legacy or modern</text>
+  <text x="85" y="362" class="detail-copy" data-flow-transport-label="true">HTTP: legacy sessions</text>
+  <text x="85" y="380" class="detail-copy" data-flow-transport-label="true">HTTP: modern stateless</text>
 
   <rect class="server-panel" x="450" y="125" width="300" height="275" rx="12" stroke-width="2" />
   <rect class="server-badge" x="474" y="149" width="126" height="30" rx="5" />
   <text x="537" y="170" text-anchor="middle" class="eyebrow server-accent">YOUR HOST</text>
   <text x="474" y="220" class="node-title">trello-mcp</text>
-  <text x="474" y="255" class="node-copy">Typed tools, validation,</text>
-  <text x="474" y="281" class="node-copy">pacing, and bounded retries</text>
+  <text x="474" y="255" class="node-copy">Tools, input and output schemas,</text>
+  <text x="474" y="281" class="node-copy">pacing, cancellation, retries</text>
   <rect class="detail-box" x="474" y="316" width="252" height="60" rx="8" />
   <text x="490" y="341" class="detail-title">Process boundary</text>
   <text x="490" y="363" class="detail-copy">Secrets stay in the environment</text>

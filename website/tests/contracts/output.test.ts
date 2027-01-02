@@ -373,7 +373,10 @@ describe("production asset safety", () => {
 
     for (const marker of [
       "How a trello-mcp tool call travels",
-      "Local stdio · Sessionful HTTP",
+      "stdio: legacy or modern",
+      "HTTP: legacy sessions",
+      "HTTP: modern stateless",
+      "output schemas",
       "holds Trello API key + token",
       "Trello remains the source of truth",
       "@media (prefers-color-scheme: dark)",

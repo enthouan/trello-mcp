@@ -33,8 +33,8 @@ commands assume the published-image Docker Compose path from the
    operator-managed secret store, Compose overrides, reverse-proxy settings,
    and attachment staging directory, if used. The server itself has no
    database to back up.
-4. Plan for clients to reconnect. Streamable HTTP session IDs live only in the
-   running process and are invalid after a restart.
+4. Plan to refresh client connections and discovery. Legacy Streamable HTTP
+   session IDs live only in the running process and are invalid after restart.
 
 ## Inspect a running service
 
@@ -88,8 +88,9 @@ requests. This record came from an HTTP process with three tools enabled.
 `timestamp` is UTC. The `tools` array lists every effective public name in
 alphabetical order. To compare it with a client, collect every `tools/list`
 page by following `nextCursor`, sort the discovered names, and compare the
-array and its length with `tools` and `tool_count`. Opening another HTTP
-session, listing tools again, or making a call does not repeat the event.
+array and its length with `tools` and `tool_count`. Opening another legacy HTTP
+session, making a modern stateless request, or listing tools again does not
+repeat the event.
 
 A nonempty catalog logs at `info`, including when filtered. An empty catalog
 logs at `warn` with `"tool_count":0` and `"tools":[]`. Both are visible at the
@@ -141,9 +142,10 @@ against the built-in catalog before restarting the server.
 
 For Compose, update the private `.env` or shell environment and run
 `docker compose up -d --wait --wait-timeout 120` to recreate the service.
-For stdio, relaunch the server through the client. Reconnect HTTP clients to
-start fresh sessions, then run `tools/list` to verify the names. Keep separate
-server processes or containers when workflows require different selections.
+For stdio, relaunch the server through the client. Reconnect legacy HTTP
+clients to start fresh sessions. Modern HTTP clients use the stateless path.
+Run `tools/list` to verify the names in either mode. Keep separate server
+processes or containers when workflows require different selections.
 
 ## Upgrade the published image
 
@@ -164,15 +166,24 @@ manifest when changing the image.
    ```
 
 3. Inspect `docker compose ps`, then check `/healthz` and `/readyz`.
-4. Reconnect each MCP client so it initializes a new HTTP session and discovers
-   the current tool list.
+4. Reconnect clients and discover the current tool list. Legacy HTTP clients
+   initialize a new session. Modern HTTP clients use stateless requests.
 5. Run `auth_whoami` and `auth_token_info` before a write. Confirm the expected
    member, token permissions, and expiration without creating Trello data.
 
+SDK v2 names the server implementation. MCP clients still negotiate a
+date-based protocol revision. Legacy clients negotiate `2025-11-25` and use
+sessionful Streamable HTTP. Modern clients negotiate `2026-07-28` and use
+stateless Streamable HTTP. Both revisions work over stdio. On HTTP, reconnect
+legacy clients after a restart because their in-memory session IDs do not
+survive it. Modern `tools/list` responses advertise private cache scope and a
+zero-second TTL. Legacy discovery has no cache hint, so request the catalog
+again when needed.
+
 The Compose update sends the container a termination signal. `trello-mcp`
-stops accepting new work, waits for in-flight HTTP work, closes its MCP
-sessions, and exits. A client whose request was interrupted should inspect the
-target in Trello before retrying; the server does not provide a cross-tool
+stops accepting new work, drains ordinary in-flight requests, closes legacy
+HTTP sessions, and exits. A client whose request was interrupted should inspect
+the target in Trello before retrying; the server does not provide a cross-tool
 transaction or automatic rollback.
 
 ## Automate container updates
@@ -210,8 +221,8 @@ succeeded.
    docker compose up -d --wait --wait-timeout 120
    ```
 
-3. Repeat the health, readiness, client reconnection, and read-only
-   authentication checks from the upgrade procedure.
+3. Repeat the health, readiness, client reconnection or stateless request, and
+   read-only authentication checks from the upgrade procedure.
 
 Do not roll back by changing to `latest`: it follows the current `main` image
 and is not a record of the previous deployment. If a newer release made a
@@ -303,8 +314,9 @@ allow `SIGTERM` to complete rather than force-killing it during active work.
 
 - Trello remains the source of truth for boards, cards, lists, comments,
   checklists, attachments, and other resources.
-- Streamable HTTP sessions are process-local and disappear on restart. They are
-  connection state, not data to restore; clients must initialize again.
+- Legacy Streamable HTTP sessions are process-local and disappear on restart.
+  They are connection state, not data to restore; legacy clients initialize
+  again. Modern HTTP requests are stateless.
 - The server has no application database, schema migrations, or built-in
   backup and restore procedure.
 - Back up operator-owned deployment material according to your own policy:

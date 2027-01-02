@@ -6,6 +6,14 @@ import { TrelloClient } from "../src/trello/client.js";
 import { allTools } from "../src/trello/tools.js";
 import { createLogger } from "../src/utils/logger.js";
 import {
+  failedProtocolProbeMatrix,
+  formatProtocolProbeSummary,
+  type ProtocolProbeEvidence,
+  protocolProbeMatrixPassed,
+  runProtocolProbeMatrix,
+  sanitizeProtocolProbeEvidence,
+} from "./lib/protocol-probe.js";
+import {
   assertPublicBoardWhenRequired,
   createLiveToolInvoker,
   createPrivacySafeInvoker,
@@ -88,9 +96,14 @@ type RegressionAttachment = RegressionArtifact & {
 
 type CleanupReport = {
   attempted: string[];
+  boardVerification: Array<{
+    board: "primary" | "secondary";
+    status: "passed" | "failed";
+  }>;
   completed: string[];
   failures: string[];
   remainingOpenArtifacts: string[];
+  verificationStatus: "not_run" | "passed" | "failed";
 };
 
 export type CoverageStatus = "covered" | "missing" | "skipped" | "unsupported";
@@ -111,6 +124,7 @@ export type ToolCoverageEntry = {
 
 export type LiveRegressionResult = {
   board: RegressionArtifact;
+  primaryBoardStatus: "unresolved" | "resolved";
   cleanup: CleanupReport;
   coverage: ToolCoverageEntry[];
   created: {
@@ -122,7 +136,9 @@ export type LiveRegressionResult = {
     lists: RegressionArtifact[];
   };
   failures: string[];
+  protocolEvidence: ProtocolProbeEvidence[];
   runId: string;
+  secondaryBoardStatus: "not_configured" | "unresolved" | "resolved";
   secondaryBoard?: RegressionArtifact;
   selection: {
     domains: LiveRegressionDomain[];
@@ -132,6 +148,7 @@ export type LiveRegressionResult = {
 };
 
 type RegressionState = {
+  pendingAttachments: RegressionAttachment[];
   boardMembers: unknown[];
   customFields: unknown[];
   labelAssignments: Array<{ cardId: string; labelId: string }>;
@@ -149,6 +166,7 @@ type RegressionState = {
   secondaryListId?: string;
   secondaryBoardRef?: string;
   secondaryBoardId?: string;
+  writesStarted?: boolean;
 };
 
 type RegressionContext = {
@@ -165,6 +183,11 @@ type RegressionContext = {
 
 const ALL_TOOL_NAMES = allTools.map((tool) => tool.name);
 const ALL_TOOL_NAME_SET = new Set(ALL_TOOL_NAMES);
+const WRITE_TOOL_NAMES = new Set(
+  allTools
+    .filter(({ annotations }) => annotations.readOnlyHint !== true)
+    .map(({ name }) => name),
+);
 const DOMAIN_SET = new Set<string>(LIVE_REGRESSION_DOMAINS);
 const UNSUPPORTED_TOOL_REASONS = new Map<string, string>([
   [
@@ -242,9 +265,7 @@ export function parseLiveRegressionArgs(
       case "--help":
         throw new LiveRegressionConfigError(liveRegressionUsage());
       default:
-        throw new LiveRegressionConfigError(
-          `Unknown live regression option: ${flag}.`,
-        );
+        throw new LiveRegressionConfigError("Unknown live regression option.");
     }
   }
 
@@ -306,7 +327,11 @@ export function loadLiveRegressionConfig(
     boardRef: boardRef as string,
     logLevel: parseLogLevel(env.LOG_LEVEL),
     requirePublicBoard: isOptedIn(env.TRELLO_LIVE_REQUIRE_PUBLIC_BOARD),
-    runId: regressionRunId(cli.runId ?? env.TRELLO_LIVE_REGRESSION_RUN_ID, now),
+    runId: regressionRunId(
+      cli.runId ?? env.TRELLO_LIVE_REGRESSION_RUN_ID,
+      now,
+      [apiKey, token, boardRef, secondaryBoardRef],
+    ),
   };
 
   if (domains) {
@@ -345,6 +370,7 @@ export async function runLiveRegressionSuite(options: {
   domains?: LiveRegressionDomain[];
   invoke: SmokeToolInvoker;
   log?: (event: SmokeLogEvent) => void;
+  protocolProbe?: (boardId: string) => Promise<ProtocolProbeEvidence[]>;
   requirePublicBoard?: boolean;
   runId: string;
   secondaryBoardRef?: string;
@@ -361,8 +387,10 @@ export async function runLiveRegressionSuite(options: {
     options.runId,
     options.requirePublicBoard === true ? "unresolved" : boardRef,
     filters,
+    secondaryBoardRef !== undefined,
   );
   const state: RegressionState = {
+    pendingAttachments: [],
     boardMembers: [],
     customFields: [],
     labelAssignments: [],
@@ -399,7 +427,9 @@ export async function runLiveRegressionSuite(options: {
   });
 
   try {
-    await resolveRegressionBoard(context);
+    await resolveRegressionBoards(context);
+    await runConfiguredProtocolProbes(context, options.protocolProbe);
+    await resolveRegressionIdentity(context);
     if (shouldRunDomain(context, "boards")) {
       await runBoardRegression(context);
     }
@@ -443,11 +473,15 @@ export async function runLiveRegressionSuite(options: {
       details: { error: message },
     });
   } finally {
-    await cleanupRegressionArtifacts(context);
+    if (state.writesStarted) {
+      await cleanupRegressionArtifacts(context);
+    }
   }
 
-  if (state.boardId) {
+  if (state.boardId && state.writesStarted) {
     await verifyNoOpenArtifacts(context);
+  } else {
+    result.cleanup.verificationStatus = "not_run";
   }
 
   finalizeCoverage(result, filters);
@@ -471,7 +505,7 @@ export async function runLiveRegressionSuite(options: {
   options.log?.({
     level: "info",
     message: "Live Trello regression completed",
-    details: { boardId: result.board.id, runId: result.runId },
+    details: { runId: result.runId },
   });
 
   return result;
@@ -480,21 +514,21 @@ export async function runLiveRegressionSuite(options: {
 export function formatLiveRegressionReport(
   result: LiveRegressionResult,
 ): string {
+  const resolvedBoards =
+    Number(result.primaryBoardStatus === "resolved") +
+    Number(result.secondaryBoardStatus === "resolved");
+  const probes = sanitizeProtocolProbeEvidence(result.protocolEvidence);
   const lines = [
     `Live Trello regression run ${result.runId}`,
-    `Board: ${result.board.name} (${result.board.id})`,
-    ...(result.secondaryBoard
-      ? [
-          `Secondary board: ${result.secondaryBoard.name} (${result.secondaryBoard.id})`,
-        ]
-      : []),
+    `Configured boards resolved: ${resolvedBoards}`,
+    `MCP transport probes: ${formatProtocolEvidence(probes)}`,
     `Selection: ${formatSelection(result.selection)}`,
     `Created: ${result.created.lists.length} lists, ${result.created.cards.length} cards, ${result.created.labels.length} labels, ${result.created.checklists.length} checklists, ${result.created.checklistItems.length} checklist items, ${result.created.attachments.length} attachments`,
-    `Verified: ${result.verified.length > 0 ? result.verified.join("; ") : "none"}`,
+    `Direct-handler scenarios verified: ${result.verified.length}`,
     `Cleanup: ${result.cleanup.completed.length}/${result.cleanup.attempted.length} steps completed`,
-    result.cleanup.remainingOpenArtifacts.length === 0
-      ? "Cleanup verification: no open regression artifacts found"
-      : `Cleanup verification: remaining artifacts: ${result.cleanup.remainingOpenArtifacts.join(", ")}`,
+    `Cleanup verification: ${cleanupVerificationSummary(result.cleanup)}`,
+    `Board cleanup checks: ${result.cleanup.boardVerification.map(({ board, status }) => `${board} ${status}`).join(", ") || "not run"}`,
+    `Failures: ${result.failures.length}; cleanup failures: ${result.cleanup.failures.length}`,
     "",
     "Coverage:",
   ];
@@ -528,14 +562,29 @@ export async function writeLiveRegressionJsonReport(
 ): Promise<void> {
   const absolutePath = resolve(path);
   await mkdir(dirname(absolutePath), { recursive: true });
-  await writeFile(absolutePath, `${JSON.stringify(result, null, 2)}\n`);
+  await writeFile(
+    absolutePath,
+    `${JSON.stringify(sanitizedRegressionReport(result), null, 2)}\n`,
+  );
+}
+
+export async function writeLiveRegressionJsonReportSafely(
+  result: LiveRegressionResult,
+  path: string,
+): Promise<boolean> {
+  try {
+    await writeLiveRegressionJsonReport(result, path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function formatLiveRegressionMarkdownSummary(
   result: LiveRegressionResult,
   options: { secrets?: readonly string[] } = {},
 ): string {
-  const secrets = options.secrets ?? [];
+  void options;
   const missingCoverage = result.coverage.filter(
     (entry) => entry.status === "missing",
   );
@@ -549,18 +598,12 @@ export function formatLiveRegressionMarkdownSummary(
     "",
     `**Result:** ${failed ? "Failed" : "Passed"}`,
     `**Run:** \`${markdownInline(result.runId)}\``,
-    `**Board:** ${markdownText(result.board.name)} (\`${markdownInline(result.board.id)}\`)`,
-    ...(result.secondaryBoard
-      ? [
-          `**Secondary board:** ${markdownText(result.secondaryBoard.name)} (\`${markdownInline(result.secondaryBoard.id)}\`)`,
-        ]
-      : []),
+    `**Configured boards resolved:** ${Number(result.primaryBoardStatus === "resolved") + Number(result.secondaryBoardStatus === "resolved")}`,
+    `**MCP transport probes:** ${formatProtocolEvidence(result.protocolEvidence)}`,
     `**Selection:** \`${markdownInline(formatSelection(result.selection))}\``,
     `**Created:** ${result.created.lists.length} lists, ${result.created.cards.length} cards, ${result.created.labels.length} labels, ${result.created.checklists.length} checklists, ${result.created.checklistItems.length} checklist items, ${result.created.attachments.length} attachments`,
     `**Cleanup:** ${result.cleanup.completed.length}/${result.cleanup.attempted.length} steps completed`,
-    result.cleanup.remainingOpenArtifacts.length === 0
-      ? "**Cleanup verification:** no open regression artifacts found"
-      : `**Cleanup verification:** remaining artifacts: ${markdownText(result.cleanup.remainingOpenArtifacts.join(", "))}`,
+    `**Cleanup verification:** ${cleanupVerificationSummary(result.cleanup)}`,
     "",
     "### Coverage",
     "",
@@ -578,18 +621,9 @@ export function formatLiveRegressionMarkdownSummary(
   appendMarkdownList(
     lines,
     "Failures",
-    result.failures.map((failure) => redactedMessage(failure, secrets)),
+    result.failures.map(safeRegressionFailure),
   );
-  appendMarkdownList(
-    lines,
-    "Cleanup Failures",
-    result.cleanup.failures.map((failure) => redactedMessage(failure, secrets)),
-  );
-  appendMarkdownList(
-    lines,
-    "Remaining Open Artifacts",
-    result.cleanup.remainingOpenArtifacts,
-  );
+  lines.push(`**Cleanup failures:** ${result.cleanup.failures.length}`);
   appendCoverageSection(lines, "Missing Live Coverage", missingCoverage);
   appendCoverageSection(
     lines,
@@ -622,26 +656,9 @@ export async function appendLiveRegressionMarkdownSummary(
   );
 }
 
-async function resolveRegressionBoard(
+async function resolveRegressionBoards(
   context: RegressionContext,
 ): Promise<void> {
-  const authMember = await objectResult(
-    invokeTool(context, "auth_whoami", {
-      fields: "username,fullName,initials,avatarUrl",
-    }),
-    "auth_whoami",
-  );
-  context.state.authMemberId = stringField(authMember, "id", "auth_whoami");
-  rememberMemberIdentifiers(context, authMember);
-  const username = optionalStringField(authMember, "username");
-  if (username) {
-    context.state.authUsername = username;
-  }
-
-  await invokeTool(context, "auth_token_info", {
-    fields: "identifier,idMember,dateExpires,permissions",
-  });
-
   const board = await objectResult(
     invokeTool(context, "board_get", {
       boardId: context.boardRef,
@@ -660,6 +677,7 @@ async function resolveRegressionBoard(
     throw new Error("Configured live regression board is closed.");
   }
   context.result.board = { id: boardId, name: boardName };
+  context.result.primaryBoardStatus = "resolved";
   context.state.boardId = boardId;
   const organizationId = optionalStringField(board, "idOrganization");
   if (organizationId) {
@@ -675,10 +693,34 @@ async function resolveRegressionBoard(
     "list_boards",
   );
   assertContainsId(visibleBoards, boardId, "list_boards");
-  if (shouldRunTool(context, "list_move_to_board")) {
+  if (
+    context.state.secondaryBoardRef &&
+    (context.requirePublicBoard || shouldRunTool(context, "list_move_to_board"))
+  ) {
     await resolveSecondaryRegressionBoard(context, visibleBoards);
   }
-  verify(context.result, `authenticated and resolved board ${boardName}`);
+  verify(context.result, "resolved configured regression boards");
+}
+
+async function resolveRegressionIdentity(
+  context: RegressionContext,
+): Promise<void> {
+  const authMember = await objectResult(
+    invokeTool(context, "auth_whoami", {
+      fields: "username,fullName,initials,avatarUrl",
+    }),
+    "auth_whoami",
+  );
+  context.state.authMemberId = stringField(authMember, "id", "auth_whoami");
+  rememberMemberIdentifiers(context, authMember);
+  const username = optionalStringField(authMember, "username");
+  if (username) {
+    context.state.authUsername = username;
+  }
+
+  await invokeTool(context, "auth_token_info", {
+    fields: "identifier,idMember,dateExpires,permissions",
+  });
 }
 
 async function resolveSecondaryRegressionBoard(
@@ -729,11 +771,27 @@ async function resolveSecondaryRegressionBoard(
     id: secondaryBoardId,
     name: secondaryBoardName,
   };
+  context.result.secondaryBoardStatus = "resolved";
   context.state.secondaryBoardId = secondaryBoardId;
-  verify(
-    context.result,
-    `authenticated and resolved secondary board ${secondaryBoardName}`,
-  );
+}
+
+async function runConfiguredProtocolProbes(
+  context: RegressionContext,
+  protocolProbe:
+    | ((boardId: string) => Promise<ProtocolProbeEvidence[]>)
+    | undefined,
+): Promise<void> {
+  if (!protocolProbe) return;
+  try {
+    context.result.protocolEvidence = sanitizeProtocolProbeEvidence(
+      await protocolProbe(requireBoardId(context)),
+    );
+  } catch {
+    context.result.protocolEvidence = failedProtocolProbeMatrix();
+  }
+  if (!protocolProbeMatrixPassed(context.result.protocolEvidence)) {
+    throw new Error("Required MCP transport protocol probes did not pass.");
+  }
 }
 
 async function runBoardRegression(context: RegressionContext): Promise<void> {
@@ -2132,7 +2190,7 @@ async function cleanupRegressionArtifacts(
     untrackCustomField(context, item.cardId, item.customFieldId);
   }
 
-  for (const attachment of [...context.result.created.attachments].reverse()) {
+  for (const attachment of [...context.state.pendingAttachments].reverse()) {
     await cleanupStep(
       context,
       `delete regression attachment ${attachment.id}`,
@@ -2146,13 +2204,13 @@ async function cleanupRegressionArtifacts(
   }
 
   for (const label of [...context.result.created.labels].reverse()) {
-    await cleanupStep(context, `delete regression label ${label.id}`, () =>
+    await cleanupStep(context, "delete regression label", () =>
       invokeTool(context, "label_delete", { labelId: label.id }),
     );
   }
 
   for (const card of [...context.result.created.cards].reverse()) {
-    await cleanupStep(context, `delete regression card ${card.id}`, () =>
+    await cleanupStep(context, "delete regression card", () =>
       invokeTool(context, "card_delete", { cardId: card.id }),
     );
   }
@@ -2162,7 +2220,7 @@ async function cleanupRegressionArtifacts(
   }
 
   for (const list of [...context.result.created.lists].reverse()) {
-    await cleanupStep(context, `archive regression list ${list.id}`, () =>
+    await cleanupStep(context, "archive regression list", () =>
       invokeTool(context, "list_archive", { closed: true, listId: list.id }),
     );
   }
@@ -2214,7 +2272,7 @@ async function cleanupUntrackedOpenArtifacts(
       ),
     ]);
   } catch (error) {
-    const message = `discover untracked regression artifacts on board ${board.id}: ${sanitizedRegressionErrorMessage(context, error)}`;
+    const message = `discover untracked regression artifacts on configured board: ${sanitizedRegressionErrorMessage(context, error)}`;
     context.result.cleanup.failures.push(message);
     context.log?.({
       level: "warn",
@@ -2239,6 +2297,7 @@ async function cleanupUntrackedOpenArtifacts(
     context.prefix,
     trackedListIds,
   );
+  const completedBefore = context.result.cleanup.completed.length;
 
   for (const label of untrackedLabels.reverse()) {
     await cleanupStep(
@@ -2265,8 +2324,7 @@ async function cleanupUntrackedOpenArtifacts(
     );
   }
 
-  const recovered =
-    untrackedLabels.length + untrackedCards.length + untrackedLists.length;
+  const recovered = context.result.cleanup.completed.length - completedBefore;
   if (recovered > 0) {
     verify(
       context.result,
@@ -2298,8 +2356,13 @@ async function cleanupStep(
 async function verifyNoOpenArtifacts(
   context: RegressionContext,
 ): Promise<void> {
-  try {
-    for (const board of cleanupBoards(context)) {
+  context.result.cleanup.verificationStatus = "failed";
+  context.result.cleanup.boardVerification = [];
+  const boards = cleanupBoards(context);
+  for (const [index, board] of boards.entries()) {
+    const role = index === 0 ? "primary" : "secondary";
+    let boardStatus: "passed" | "failed" = "failed";
+    try {
       const [openLists, openCards, labels] = await Promise.all([
         arrayResult(
           invokeTool(context, "board_lists", {
@@ -2328,25 +2391,54 @@ async function verifyNoOpenArtifacts(
         ),
       ]);
       context.result.cleanup.remainingOpenArtifacts.push(
-        ...matchingNames(openLists, context.prefix, `open list on ${board.id}`),
-        ...matchingNames(openCards, context.prefix, `open card on ${board.id}`),
-        ...matchingNames(labels, context.prefix, `label on ${board.id}`),
+        ...matchingNames(openLists, context.prefix, "open list"),
+        ...matchingNames(openCards, context.prefix, "open card"),
+        ...matchingNames(labels, context.prefix, "label"),
       );
-    }
-    if (context.result.cleanup.remainingOpenArtifacts.length === 0) {
-      verify(
-        context.result,
-        "cleanup verification found no open temp lists, cards, or labels",
+      if (
+        !matchingArtifacts(openLists, context.prefix).length &&
+        !matchingArtifacts(openCards, context.prefix).length &&
+        !matchingArtifacts(labels, context.prefix).length
+      ) {
+        boardStatus = "passed";
+      }
+    } catch {
+      context.result.cleanup.failures.push(
+        `cleanup verification failed on ${role} board`,
       );
+      context.log?.({
+        level: "warn",
+        message: "Cleanup verification failed",
+        details: { board: role },
+      });
     }
-  } catch (error) {
-    const message = `cleanup verification: ${sanitizedRegressionErrorMessage(context, error)}`;
-    context.result.cleanup.failures.push(message);
-    context.log?.({
-      level: "warn",
-      message: "Cleanup verification failed",
-      details: { error: message },
+    context.result.cleanup.boardVerification.push({
+      board: role,
+      status: boardStatus,
     });
+  }
+  context.result.cleanup.verificationStatus =
+    boards.length > 0 &&
+    context.result.cleanup.boardVerification.every(
+      ({ status }) => status === "passed",
+    )
+      ? "passed"
+      : "failed";
+  if (context.result.cleanup.verificationStatus === "passed") {
+    verify(context.result, "cleanup verification found no open artifacts");
+  } else {
+    for (const row of context.result.cleanup.boardVerification) {
+      if (
+        row.status === "failed" &&
+        !context.result.cleanup.failures.some((failure) =>
+          failure.endsWith(`on ${row.board} board`),
+        )
+      ) {
+        context.result.cleanup.failures.push(
+          `cleanup verification found remaining artifacts on ${row.board} board`,
+        );
+      }
+    }
   }
 }
 
@@ -2355,6 +2447,7 @@ async function invokeTool(
   name: string,
   input: Record<string, unknown>,
 ): Promise<unknown> {
+  if (WRITE_TOOL_NAMES.has(name)) context.state.writesStarted = true;
   const result = await context.invoke(name, input);
   if (shouldReportTool(context, name)) {
     recordCoverage(context.result, name, "covered");
@@ -2652,14 +2745,18 @@ function emptyResult(
   runId: string,
   boardRef: string,
   filters: NormalizedFilters,
+  secondaryBoardConfigured: boolean,
 ): LiveRegressionResult {
   return {
     board: { id: boardRef, name: "unknown" },
+    primaryBoardStatus: "unresolved",
     cleanup: {
       attempted: [],
+      boardVerification: [],
       completed: [],
       failures: [],
       remainingOpenArtifacts: [],
+      verificationStatus: "not_run",
     },
     coverage: [],
     created: {
@@ -2671,7 +2768,11 @@ function emptyResult(
       lists: [],
     },
     failures: [],
+    protocolEvidence: [],
     runId,
+    secondaryBoardStatus: secondaryBoardConfigured
+      ? "unresolved"
+      : "not_configured",
     selection: {
       domains: filters.domains ? [...filters.domains] : [],
       tools: filters.tools ? [...filters.tools] : [],
@@ -2718,14 +2819,15 @@ function trackAttachment(
   id: string,
   name: string,
 ): void {
-  context.result.created.attachments.push({ cardId, id, name });
+  const attachment = { cardId, id, name };
+  context.result.created.attachments.push(attachment);
+  context.state.pendingAttachments.push(attachment);
 }
 
 function untrackAttachment(context: RegressionContext, id: string): void {
-  context.result.created.attachments =
-    context.result.created.attachments.filter(
-      (attachment) => attachment.id !== id,
-    );
+  context.state.pendingAttachments = context.state.pendingAttachments.filter(
+    (attachment) => attachment.id !== id,
+  );
 }
 
 function trackLabelAssignment(
@@ -3025,7 +3127,7 @@ function parseDomainFilters(
   for (const value of filters) {
     if (!DOMAIN_SET.has(value)) {
       throw new LiveRegressionConfigError(
-        `Unknown live regression domain ${value}. Valid domains: ${LIVE_REGRESSION_DOMAINS.join(", ")}.`,
+        `Unknown live regression domain. Valid domains: ${LIVE_REGRESSION_DOMAINS.join(", ")}.`,
       );
     }
     domains.push(value as LiveRegressionDomain);
@@ -3040,9 +3142,7 @@ function parseToolFilters(values: string[] | undefined): string[] | undefined {
   }
   for (const value of filters) {
     if (!ALL_TOOL_NAME_SET.has(value)) {
-      throw new LiveRegressionConfigError(
-        `Unknown live regression tool ${value}.`,
-      );
+      throw new LiveRegressionConfigError("Unknown live regression tool.");
     }
   }
   return unique(filters);
@@ -3072,9 +3172,22 @@ function nonEmpty(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-function regressionRunId(value: string | undefined, now: Date): string {
+function regressionRunId(
+  value: string | undefined,
+  now: Date,
+  secrets: readonly (string | undefined)[] = [],
+): string {
+  const supplied = nonEmpty(value);
+  const safeSupplied =
+    supplied &&
+    !/[?&#=@%:]/.test(supplied) &&
+    !supplied.includes("/") &&
+    !supplied.includes("\\") &&
+    !secrets.some((secret) => secret && supplied.includes(secret))
+      ? supplied
+      : undefined;
   const raw =
-    nonEmpty(value) ??
+    safeSupplied ??
     `local-${now.toISOString().replaceAll(":", "-").replaceAll(".", "-")}`;
   return raw.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 80);
 }
@@ -3084,6 +3197,75 @@ function parseLogLevel(value: string | undefined): Config["LOG_LEVEL"] {
     return value as Config["LOG_LEVEL"];
   }
   return "warn";
+}
+
+function formatProtocolEvidence(
+  evidence: readonly ProtocolProbeEvidence[],
+): string {
+  return formatProtocolProbeSummary(evidence);
+}
+
+function cleanupVerificationSummary(cleanup: CleanupReport): string {
+  if (cleanup.verificationStatus === "passed")
+    return "passed with no remaining artifacts";
+  if (cleanup.verificationStatus === "not_run") return "not run";
+  return cleanup.remainingOpenArtifacts.length > 0
+    ? `failed (${cleanup.remainingOpenArtifacts.length} reported)`
+    : "failed (remaining state unknown)";
+}
+
+function sanitizedRegressionReport(result: LiveRegressionResult) {
+  return {
+    runId: result.runId,
+    configuredBoards: {
+      primary: result.primaryBoardStatus,
+      secondary: result.secondaryBoardStatus,
+    },
+    selection: result.selection,
+    createdCounts: {
+      attachments: result.created.attachments.length,
+      cards: result.created.cards.length,
+      checklistItems: result.created.checklistItems.length,
+      checklists: result.created.checklists.length,
+      labels: result.created.labels.length,
+      lists: result.created.lists.length,
+    },
+    coverageMode: "direct-handler",
+    coverage: result.coverage,
+    protocolEvidence: sanitizeProtocolProbeEvidence(result.protocolEvidence),
+    failures: result.failures.map(safeRegressionFailure),
+    cleanup: {
+      attemptedCount: result.cleanup.attempted.length,
+      boardVerification: result.cleanup.boardVerification,
+      completedCount: result.cleanup.completed.length,
+      failureCount: result.cleanup.failures.length,
+      remainingArtifactCount:
+        result.cleanup.verificationStatus === "passed"
+          ? 0
+          : result.cleanup.remainingOpenArtifacts.length > 0
+            ? result.cleanup.remainingOpenArtifacts.length
+            : null,
+      verificationStatus: result.cleanup.verificationStatus,
+    },
+  };
+}
+
+function safeRegressionFailure(message: string): string {
+  const toolFailure =
+    /^Live Trello tool invocation failed: ([a-zA-Z0-9_.-]+)\.$/.exec(message);
+  if (toolFailure?.[1] && ALL_TOOL_NAME_SET.has(toolFailure[1])) {
+    return `Tool invocation failed: ${toolFailure[1]}.`;
+  }
+  if (message.includes("MCP transport protocol probes")) {
+    return "Required protocol probes failed.";
+  }
+  if (
+    message.includes("must be public when TRELLO_LIVE_REQUIRE_PUBLIC_BOARD=1")
+  ) {
+    return "A configured board failed the public-board prerequisite.";
+  }
+  if (message.includes(" is closed.")) return "A configured board is closed.";
+  return "Live regression validation failed.";
 }
 
 function formatSelection(selection: LiveRegressionResult["selection"]): string {
@@ -3233,19 +3415,20 @@ function replaceIdentifier(
   );
 }
 
-function redactedMessage(error: unknown, secrets: readonly string[]): string {
-  let message = errorMessage(error);
-  for (const secret of secrets) {
-    if (secret.length > 0) {
-      message = message.replaceAll(secret, "[redacted]");
-    }
-  }
-  return message;
-}
-
 function printEvent(event: SmokeLogEvent): void {
-  const detailText = event.details ? ` ${JSON.stringify(event.details)}` : "";
-  const line = `[${event.level}] ${event.message}${detailText}`;
+  const message =
+    event.message === "Starting live Trello regression"
+      ? "Starting live Trello regression"
+      : event.message === "Live Trello regression completed"
+        ? "Live Trello regression completed"
+        : event.message.startsWith("Verified ")
+          ? "Verified a direct-handler scenario"
+          : event.message === "Cleanup step failed" ||
+              event.message === "Untracked cleanup discovery failed" ||
+              event.message === "Cleanup verification failed"
+            ? event.message
+            : "Live regression validation event";
+  const line = `[${event.level}] ${message}`;
   if (event.level === "error") {
     console.error(line);
   } else {
@@ -3255,7 +3438,6 @@ function printEvent(event: SmokeLogEvent): void {
 
 async function appendGitHubSummaryIfConfigured(
   result: LiveRegressionResult,
-  secrets: readonly string[],
 ): Promise<void> {
   const summaryPath = nonEmpty(process.env.GITHUB_STEP_SUMMARY);
   if (!summaryPath) {
@@ -3263,11 +3445,9 @@ async function appendGitHubSummaryIfConfigured(
   }
 
   try {
-    await appendLiveRegressionMarkdownSummary(result, summaryPath, { secrets });
-  } catch (error) {
-    console.error(
-      `Failed to write GitHub step summary: ${redactedMessage(error, secrets)}`,
-    );
+    await appendLiveRegressionMarkdownSummary(result, summaryPath);
+  } catch {
+    console.error("Failed to write the sanitized GitHub step summary.");
   }
 }
 
@@ -3306,13 +3486,20 @@ async function main(): Promise<void> {
   }
   const trello = new TrelloClient(clientConfig);
   const invoke = createLiveToolInvoker({ logger, trello });
-  const secrets = [config.TRELLO_API_KEY, config.TRELLO_TOKEN];
 
   try {
     const result = await runLiveRegressionSuite({
       boardRef: config.boardRef,
       invoke,
       log: printEvent,
+      protocolProbe: (boardId) =>
+        runProtocolProbeMatrix({
+          boardId,
+          credentials: {
+            TRELLO_API_KEY: config.TRELLO_API_KEY,
+            TRELLO_TOKEN: config.TRELLO_TOKEN,
+          },
+        }),
       requirePublicBoard: config.requirePublicBoard,
       runId: config.runId,
       ...(config.domains ? { domains: config.domains } : {}),
@@ -3323,26 +3510,35 @@ async function main(): Promise<void> {
       ...(config.uploadFile ? { uploadFile: config.uploadFile } : {}),
     });
     if (config.jsonReportPath) {
-      await writeLiveRegressionJsonReport(result, config.jsonReportPath);
+      if (
+        !(await writeLiveRegressionJsonReportSafely(
+          result,
+          config.jsonReportPath,
+        ))
+      ) {
+        console.error("Could not write the sanitized live regression report.");
+        process.exitCode = 1;
+        return;
+      }
     }
-    await appendGitHubSummaryIfConfigured(result, secrets);
+    await appendGitHubSummaryIfConfigured(result);
     console.log(formatLiveRegressionReport(result));
   } catch (error) {
     if (error instanceof LiveRegressionRunError) {
       if (config.jsonReportPath) {
-        await writeLiveRegressionJsonReport(
-          error.result,
-          config.jsonReportPath,
-        );
+        if (
+          !(await writeLiveRegressionJsonReportSafely(
+            error.result,
+            config.jsonReportPath,
+          ))
+        ) {
+          console.error(
+            "Could not write the sanitized live regression report.",
+          );
+        }
       }
-      await appendGitHubSummaryIfConfigured(error.result, secrets);
+      await appendGitHubSummaryIfConfigured(error.result);
       console.error(formatLiveRegressionReport(error.result));
-      for (const failure of error.result.failures) {
-        console.error(`Failure: ${redactedMessage(failure, secrets)}`);
-      }
-      for (const failure of error.result.cleanup.failures) {
-        console.error(`Cleanup failure: ${redactedMessage(failure, secrets)}`);
-      }
       const missing = error.result.coverage.filter(
         (entry) => entry.status === "missing",
       );
@@ -3352,7 +3548,9 @@ async function main(): Promise<void> {
       process.exitCode = 1;
       return;
     }
-    console.error(redactedMessage(error, secrets));
+    console.error(
+      "Live regression failed before a sanitized report was available.",
+    );
     process.exitCode = 1;
   }
 }

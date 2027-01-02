@@ -24,6 +24,7 @@
     "test:workflow-pinning": "vitest run tests/workflow-actions.test.ts",
     "smoke:live": "tsx scripts/live-smoke.ts",
     "regression:live": "tsx scripts/live-regression.ts",
+    "compat:artifact": "tsx scripts/artifact-compatibility.ts",
     "lint": "biome check .",
     "format:check": "biome format .",
     "typecheck": "tsc --noEmit",
