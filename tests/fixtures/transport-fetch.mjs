@@ -22,6 +22,8 @@ globalThis.fetch = async (input, init) => {
       return Response.json({ id: "member1", username: "fixture-member" });
     case "/1/boards/board1/lists":
       return Response.json([{ id: "list1", name: "Fixture list" }]);
+    case "/1/boards/board1/closed":
+      return Response.json(process.env.FIXTURE_BOARD_CLOSED === "true");
     case "/1/lists/list1/cards":
       return Response.json([card]);
     case `/1/cards/${card.id}`:

@@ -210,6 +210,50 @@ describe.each(["stdio", "http"] as const)("%s compiled transport", (mode) => {
       } else {
         await session.expectExcluded(B);
       }
+      if (names.includes(A)) {
+        const result = await session.client.callTool({
+          name: A,
+          arguments: { boardId: "board1" },
+        });
+        expect(result.isError).not.toBe(true);
+        expect(result.content).toEqual([
+          {
+            type: "text",
+            text: JSON.stringify(
+              [{ id: "list1", name: "Fixture list" }],
+              null,
+              2,
+            ),
+          },
+        ]);
+        expect(result.structuredContent).toEqual({
+          result: [{ id: "list1", name: "Fixture list" }],
+        });
+        expect(server.calls()).toBe(names.includes(B) ? 2 : 1);
+      }
+      const hiddenName = names.includes(B)
+        ? names.includes(A) && selectors.TRELLO_ENABLED_TOOLS
+          ? "card_get"
+          : "made_up_tool"
+        : B;
+      const beforeRejectedCall = server.calls();
+      const logOutput = () =>
+        mode === "stdio" ? server.stderr() : server.stdout();
+      const invocationCount = (text: string) =>
+        text.match(/"msg":"tool invocation started"/g)?.length ?? 0;
+      const expectedInvocations =
+        Number(names.includes(B)) + Number(names.includes(A));
+      await vi.waitFor(() =>
+        expect(invocationCount(logOutput())).toBe(expectedInvocations),
+      );
+      const invocationsBeforeRejectedCall = invocationCount(logOutput());
+      await session.expectExcluded(
+        hiddenName,
+        hiddenName === "card_get" ? { cardId } : {},
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(server.calls()).toBe(beforeRejectedCall);
+      expect(invocationCount(logOutput())).toBe(invocationsBeforeRejectedCall);
       await session.expectExcluded("made_up_tool");
       if (tools.length === 0)
         await session.expectExcluded(A, { boardId: "board1" });
@@ -228,7 +272,9 @@ describe.each(["stdio", "http"] as const)("%s compiled transport", (mode) => {
       // Each dispatched tool logs before it validates input or calls Trello.
       const logs = mode === "stdio" ? server.stderr() : server.stdout();
       const invocations = logs.match(/"msg":"tool invocation started"/g) ?? [];
-      expect(invocations).toHaveLength(names.includes(B) ? 1 : 0);
+      expect(invocations).toHaveLength(
+        Number(names.includes(B)) + Number(names.includes(A)),
+      );
       expect(events(server.stdout(), "server_ready")).toEqual([]);
       if (mode === "stdio")
         validateProtocolStdout(Buffer.from(server.stdout()));
@@ -314,6 +360,10 @@ describe.each(["stdio", "http"] as const)(
         expect(session.client.getNegotiatedProtocolVersion()).toBe(
           "2026-07-28",
         );
+        expect(session.client.getServerVersion()).toMatchObject({
+          name: "trello-mcp",
+          version,
+        });
         expect(session.client.getServerCapabilities()?.tools).toBeDefined();
         const { tools } = await inspectDiscovery(
           session.client,
@@ -391,6 +441,108 @@ describe.each(["stdio", "http"] as const)(
         await server.stop();
       }
     }, 20000);
+
+    it.each(cases)(
+      "preserves modern $label selection, metadata, calls, and rejection boundary",
+      async ({ selectors, expected }) => {
+        const server = await launchServer(mode, {
+          LOG_LEVEL: "debug",
+          ...selectors,
+        });
+        try {
+          const session = await server.connect({ pin: "2026-07-28" });
+          expect(session.client.getProtocolEra()).toBe("modern");
+          expect(session.client.getNegotiatedProtocolVersion()).toBe(
+            "2026-07-28",
+          );
+          expect(session.client.getServerVersion()).toMatchObject({
+            name: "trello-mcp",
+            version,
+          });
+          if (mode === "http") expect(session.http?.sessionId).toBeUndefined();
+          const names = expected.map(({ name }) => name);
+          const expectedModern = expectedToolDefinitions(
+            allTools.filter(({ name }) => names.includes(name)),
+            "modern",
+          );
+          const { tools } = await inspectDiscovery(
+            session.client,
+            expectedModern,
+            version,
+          );
+          expect(tools.map(({ name }) => name)).toEqual(names);
+          expect(await session.client.listTools()).toMatchObject({
+            ttlMs: 0,
+            cacheScope: "private",
+          });
+          const before = server.calls();
+          if (names.includes(A)) {
+            const result = await session.client.callTool({
+              name: A,
+              arguments: { boardId: "board1" },
+            });
+            expect(result.content).toEqual([
+              {
+                type: "text",
+                text: JSON.stringify(
+                  [{ id: "list1", name: "Fixture list" }],
+                  null,
+                  2,
+                ),
+              },
+            ]);
+            expect(result.structuredContent).toEqual([
+              { id: "list1", name: "Fixture list" },
+            ]);
+            expect(server.calls()).toBe(before + 1);
+          } else {
+            await session.expectExcluded(A, { boardId: "board1" });
+            expect(server.calls()).toBe(before);
+          }
+          if (!names.includes(B)) {
+            await session.expectExcluded(B);
+            expect(server.calls()).toBe(
+              names.includes(A) ? before + 1 : before,
+            );
+          }
+          const hiddenName = names.includes(B)
+            ? selectors.TRELLO_ENABLED_TOOLS
+              ? "card_get"
+              : "made_up_tool"
+            : B;
+          const callsBeforeHidden = server.calls();
+          await session.expectExcluded(
+            hiddenName,
+            hiddenName === "card_get" ? { cardId } : {},
+          );
+          expect(server.calls()).toBe(callsBeforeHidden);
+          await session.expectExcluded("made_up_tool");
+        } finally {
+          await server.stop();
+        }
+        const logs = mode === "stdio" ? server.stderr() : server.stdout();
+        const invocations =
+          logs.match(/"msg":"tool invocation started"/g) ?? [];
+        expect(invocations).toHaveLength(
+          Number(expected.some(({ name }) => name === A)),
+        );
+      },
+      20000,
+    );
+
+    it("rejects invalid selectors before accepting an explicit modern client", () => {
+      const selector = "not-a-built-in-tool";
+      expectInvalidStartup(
+        {
+          ...credentials,
+          MCP_AUTH_TOKEN: bearer,
+          TRANSPORT: mode,
+          TRELLO_ENABLED_TOOLS: selector,
+        },
+        [{ setting: "TRELLO_ENABLED_TOOLS", position: 1, reason: "unknown" }],
+        [selector],
+      );
+    });
   },
 );
 
@@ -576,6 +728,111 @@ it("rejects malformed, unsupported, and inconsistent raw HTTP requests", async (
       body: modernBody,
     });
     expect(modernControl.status).toBe(200);
+    const discoveryResult = (await modernControl.json()) as {
+      result?: {
+        resultType?: string;
+        supportedVersions?: string[];
+        capabilities?: { tools?: unknown };
+        _meta?: { "io.modelcontextprotocol/serverInfo"?: unknown };
+      };
+    };
+    expect(discoveryResult.result).toMatchObject({
+      resultType: "complete",
+      supportedVersions: ["2026-07-28"],
+      capabilities: { tools: expect.any(Object) },
+      _meta: {
+        "io.modelcontextprotocol/serverInfo": { name: "trello-mcp", version },
+      },
+    });
+
+    const metadata = {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+      "io.modelcontextprotocol/clientInfo": {
+        name: "raw-wire-test",
+        version: "1.0.0",
+      },
+      "io.modelcontextprotocol/clientCapabilities": {},
+    };
+    const modernList = await fetch(endpoint, {
+      method: "POST",
+      headers: { ...modernHeaders, "mcp-method": "tools/list" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 402,
+        method: "tools/list",
+        params: { _meta: metadata },
+      }),
+    });
+    expect(modernList.status).toBe(200);
+    const modernListResult = (await modernList.json()) as {
+      result?: {
+        resultType?: string;
+        ttlMs?: number;
+        cacheScope?: string;
+        tools?: unknown[];
+      };
+    };
+    expect(modernListResult.result).toMatchObject({
+      resultType: "complete",
+      ttlMs: 0,
+      cacheScope: "private",
+    });
+    expect(modernListResult.result?.tools).toHaveLength(allTools.length);
+
+    const rawCallBody = {
+      jsonrpc: "2.0",
+      id: 403,
+      method: "tools/call",
+      params: {
+        name: "card_get",
+        arguments: { cardId },
+        _meta: metadata,
+      },
+    };
+    const rawCall = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        ...modernHeaders,
+        "mcp-method": "tools/call",
+        "mcp-name": "card_get",
+      },
+      body: JSON.stringify(rawCallBody),
+    });
+    expect(rawCall.status).toBe(200);
+    const rawCallResult = (await rawCall.json()) as {
+      result?: { resultType?: string; structuredContent?: unknown };
+    };
+    expect(rawCallResult.result).toMatchObject({
+      resultType: "complete",
+      structuredContent: { id: cardId, name: "Fixture card" },
+    });
+    expect(server.calls()).toBe(1);
+
+    for (const headersWithoutAgreement of [
+      { ...headers, "mcp-protocol-version": "2026-07-28" },
+      { ...modernHeaders, "mcp-method": "tools/call" },
+      {
+        ...modernHeaders,
+        "mcp-method": "tools/list",
+        "mcp-name": "card_get",
+      },
+      {
+        ...modernHeaders,
+        "mcp-method": "tools/call",
+        "mcp-name": "board_get",
+      },
+    ]) {
+      const invalidAgreement = await fetch(endpoint, {
+        method: "POST",
+        headers: headersWithoutAgreement,
+        body: JSON.stringify({ ...rawCallBody, id: 405 }),
+      });
+      expect(invalidAgreement.status).toBe(400);
+      await expect(invalidAgreement.json()).resolves.toMatchObject({
+        error: { code: -32020 },
+      });
+      expect(server.calls()).toBe(1);
+    }
 
     const unsupportedVersion = await fetch(endpoint, {
       method: "POST",
@@ -657,7 +914,7 @@ it("rejects malformed, unsupported, and inconsistent raw HTTP requests", async (
       body: legacyBody,
     });
     expect(unknownSession.status).toBe(404);
-    expect(server.calls()).toBe(0);
+    expect(server.calls()).toBe(1);
   } finally {
     await server.stop();
   }

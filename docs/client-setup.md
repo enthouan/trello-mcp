@@ -243,7 +243,9 @@ VS Code stores workspace-scoped servers in `.vscode/mcp.json`. For a private use
 }
 ```
 
-Remove both `headers` and the unused bearer-token input when the server does not set `MCP_AUTH_TOKEN`. These password-input examples target desktop VS Code. Current VS Code Agent Host behavior does not forward servers that require interactive inputs; use environment references or a private `envFile` when that separate mode must start the server without a prompt.
+Remove both `headers` and the unused bearer-token input when the server does not set `MCP_AUTH_TOKEN`. These password-input examples target desktop VS Code. Agent Host does not forward the editor-managed `.vscode/mcp.json` inputs.
+
+For GitHub Copilot Agent Host, configure a native `mcpServers` entry on the host running Copilot in the workspace-root `.mcp.json` or `~/.copilot/mcp-config.json`. Use `${TRELLO_API_KEY}` and `${TRELLO_TOKEN}` references in stdio `env`, or `Bearer ${TRELLO_MCP_BEARER_TOKEN}` in the HTTP `Authorization` header. Agent Host does not support interactive inputs or `envFile` for these entries. Claude Code also supports environment references in its own `.mcp.json`, with its separate configuration fields.
 
 Run **MCP: List Servers**, select `trello`, and choose **Start**, **Restart**, or **Show Output**. Review the configuration before accepting VS Code's trust prompt, then use **Configure Tools** in Chat to confirm that Trello tools are available.
 
@@ -304,7 +306,7 @@ Choose one of these `opencode.json` configurations. For project scope, save it a
 
 Remove `headers` when HTTP bearer authentication is disabled.
 
-OpenCode's documentation does not promise hot reload after direct config edits, so relaunch it and run `opencode2 mcp list` to inspect connection status. Its default Code Mode groups MCP tools under the normalized server name; set `codemode: false` only if you deliberately want all MCP tools exposed individually to the model.
+OpenCode's documentation does not promise hot reload after direct config edits, so relaunch it and run `opencode mcp list` to inspect connection status. Its default Code Mode groups MCP tools under the normalized server name; set `codemode: false` only if you deliberately want all MCP tools exposed individually to the model.
 
 Reference: [OpenCode MCP server documentation](https://opencode.ai/v2/docs/mcp-servers).
 
@@ -401,9 +403,10 @@ child's environment and take effect the next time the client launches it.
 From the repository root with dependencies installed, export
 `TRELLO_MCP_BOARD_ID` for a board you can read. Set `TRELLO_MCP_URL` if using
 a different endpoint and supply `TRELLO_MCP_BEARER_TOKEN` for authenticated
-HTTP. The following SDK client initializes a session, checks the exact tool
-names, reads the board's lists, and verifies that an excluded read-only call
-rejects with the `Tool not found` protocol error. It prints only the tool names.
+HTTP. The following SDK v2 client uses the modern stateless HTTP protocol,
+checks the exact tool names, reads the board's lists, and verifies that an
+excluded read-only call rejects with the `Tool not found` protocol error. It
+prints only the tool names.
 
 ```bash
 node --input-type=module - "$TRELLO_MCP_BOARD_ID" "${TRELLO_MCP_URL:-http://127.0.0.1:3000/mcp}" <<'JS'

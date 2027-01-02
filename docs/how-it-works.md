@@ -5,7 +5,7 @@ client chooses a tool and supplies structured inputs; the server validates that
 call, performs the corresponding Trello request, parses the response with the
 tool's configured schema, and returns JSON to the client.
 
-![Diagram showing an MCP client sending a typed tool call to trello-mcp over local stdio or Streamable HTTP. Legacy HTTP clients use a session; modern HTTP requests are stateless. trello-mcp reads Trello credentials only at the REST API boundary, validates the response, and returns a result while Trello remains the source of truth.](assets/how-it-works/request-flow.svg)
+![Diagram showing an MCP client sending a typed tool call to trello-mcp over stdio or Streamable HTTP. Stdio supports either protocol era. Legacy HTTP clients use sessions and modern HTTP requests are stateless. trello-mcp validates tool inputs and outputs, keeps Trello credentials at the REST API boundary, and returns JSON text with structured content while Trello remains the source of truth.](assets/how-it-works/request-flow.svg)
 
 The server does not maintain a second copy of boards, cards, or activity. Trello
 remains the source of truth for persistent data and access control.
@@ -125,8 +125,9 @@ It also checks `Host` against loopback, the concrete bind hostname, and
 The SDK routes 2025-era clients through the sessionful transport. Modern
 2026-07-28 requests use the SDK's stateless handler and do not need an
 initialization session. Both paths use the same process-wide `TrelloClient` and
-rate limiter. `tools/list` advertises private cache scope with a zero-second
-TTL, so clients should request the catalog again when needed. A reverse proxy
+rate limiter. Modern `tools/list` advertises private cache scope with a
+zero-second TTL. Legacy discovery has no cache hint, so clients should request
+the catalog again when needed. A reverse proxy
 that rewrites `Host` must configure the exact upstream hostname in
 `MCP_ALLOWED_HOSTS`; forwarded host headers are ignored. A wildcard bind does
 not allow every hostname: add the DNS name or LAN address clients use to

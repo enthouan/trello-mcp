@@ -60,6 +60,15 @@ Accept either a board id/short link or a `trello.com/b/...` URL. The scripts nor
 
 `corepack pnpm regression:live` is the broader opt-in release-validation suite. It walks the registered public tool surface by domain, supports `--domain` and `--tool` filters, reports live coverage, and makes skipped, unsupported, or missing coverage visible.
 
+Both entrypoints also run read-only MCP protocol probes over stdio and
+Streamable HTTP for legacy `2025-11-25` and modern `2026-07-28` clients. The
+probes record the negotiated era and revision and compare the returned
+`board_field_get` value with its JSON text. Regression output keeps this
+transport evidence separate from direct-handler tool coverage. When hosted
+public-board validation is enabled, both configured boards must pass their
+public and open-board checks before probes, identity output, or writes. A probe
+failure blocks the regression writes.
+
 Use smoke for a quick PR/release confidence check. Use regression for "all MCP tools", domain coverage, release-candidate validation, or investigation of whether the source-defined tool catalog is covered live.
 
 ### Live Smoke Command
@@ -129,8 +138,8 @@ Current `board_create` behavior: `board_create` exists, but live regression inte
 
 Commands and manual passes must attempt cleanup even after an intermediate failure. A successful live run should report:
 
-- the board it used,
-- temporary lists/cards/labels/checklists/items created,
+- configured board roles and sanitized resolution statuses,
+- counts of temporary lists/cards/labels/checklists/items created,
 - validation steps completed,
 - cleanup steps completed,
 - no open smoke-test lists, cards, or labels remaining.
@@ -174,10 +183,14 @@ Offline validation:
 
 Live smoke:
 - corepack pnpm smoke:live
-- Result: ran against <board name/id> and cleaned up <artifacts>, or skipped because <missing env vars>.
+- Result: completed for the configured board with <sanitized artifact counts> and <cleanup status>, or skipped because <missing env vars>.
 ```
 
 For regression, include selected domains/tools, coverage counts by `covered`, `skipped`, `unsupported`, and `missing`, cleanup status, and the JSON report path if generated.
+Include the sanitized protocol probe status separately from direct-handler
+coverage. Reports may include mode, transport, negotiated era and protocol
+revision, tool count, and a fixed failure stage. Do not include board ids,
+names, Trello response values, raw errors, credentials, or private paths.
 
 For manual MCP-session passes, include source-defined tool count, callable MCP tool count, mismatch summary, result counts by category, cleanup status, and whether existing board data was restored.
 

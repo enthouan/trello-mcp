@@ -52,6 +52,16 @@ Both Compose files bind the process to `0.0.0.0` inside the container for port f
 
 Every method on `/mcp` checks a supplied browser `Origin` before session handling. HTTP and HTTPS loopback origins are allowed. Use `MCP_ALLOWED_ORIGINS` for additional exact origins such as `https://client.example.com`. A disallowed origin returns HTTP 403. Native MCP clients can omit the header, so origin checks alone cannot authenticate clients. Health and readiness probes use the unauthenticated `/healthz` and `/readyz` endpoints.
 
+The server also validates the HTTP `Host` before reading an MCP request body.
+It permits loopback names and the concrete configured bind hostname. On a
+wildcard bind, list each DNS name or LAN IP that clients use in
+`MCP_ALLOWED_HOSTS`. A reverse proxy must validate the public `Host` and pass an
+allowed `Host` upstream. The server ignores `X-Forwarded-Host`, so do not rely
+on it as the access-control check. Forward MCP protocol headers consistently
+and keep authorization at the proxy or server boundary. SDK v2 supports both
+the legacy `2025-11-25` protocol and modern `2026-07-28` protocol; this does not
+change the Trello credentials or grant additional Trello permissions.
+
 For stdio deployments, the local MCP client launches the server process and provides environment variables. Protect the client configuration and shell environment like any other credential store.
 
 Local attachment uploads are disabled unless `TRELLO_ATTACHMENT_UPLOAD_ROOT` is configured. When enabled, MCP clients provide a file path on the server host or inside the container; the server reads that file and uploads the bytes to Trello only after path validation. Operators are responsible for the mounted upload directory, file permissions, and cleanup of sensitive files.

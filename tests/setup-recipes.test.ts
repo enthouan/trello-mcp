@@ -72,6 +72,26 @@ describe("setup recipe catalog", () => {
     );
   });
 
+  it("keeps Copilot Agent Host and OpenCode setup requirements accurate", () => {
+    const vscode = clientSetups.find(({ key }) => key === "vscode");
+    const openCode = clientSetups.find(({ key }) => key === "opencode");
+    if (!vscode || !openCode)
+      throw new Error("Missing VS Code or OpenCode setup recipe.");
+    const hostGuidance = vscode.documentation.afterHttp;
+    expect(hostGuidance).toContain("Agent Host");
+    expect(hostGuidance).toContain("mcpServers");
+    expect(hostGuidance).toContain(".mcp.json");
+    expect(hostGuidance).toContain("~/.copilot/mcp-config.json");
+    expect(hostGuidance).toMatch(/\$\{TRELLO_API_KEY\}/);
+    expect(hostGuidance).toMatch(/\$\{TRELLO_TOKEN\}/);
+    expect(hostGuidance).toMatch(/\$\{TRELLO_MCP_BEARER_TOKEN\}/);
+    expect(hostGuidance).toContain("Claude Code");
+    expect(hostGuidance).not.toContain("use a private `envFile`");
+    expect(openCode.reload).toContain("opencode mcp list");
+    expect(openCode.documentation.afterHttp).toContain("opencode mcp list");
+    expect(JSON.stringify(openCode)).not.toContain("opencode2 mcp list");
+  });
+
   it("syntax-checks every install recipe without running its commands", () => {
     for (const method of INSTALL_METHODS) {
       if (method.language === "shell") {

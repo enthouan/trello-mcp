@@ -37,6 +37,19 @@ clients. Browser clients may also need their exact origin in
 before exposing a server. Everyone using one instance acts as the same
 configured Trello account.
 
+The advertised output schema is validated before each successful result is
+sent. Modern clients receive arrays and primitive values directly. Legacy
+clients receive one object-compatible `result` projection for array and
+primitive roots and for every `board_field_get` value, including objects. The
+formatted JSON text keeps the original shape in both eras. Modern `tools/list`
+advertises `cacheScope: private` and `ttlMs: 0`. Legacy discovery has no cache
+hint. Do not assume a catalog remains cached across requests.
+
+HTTP checks the `Host` header before reading the MCP body. On a wildcard bind,
+add each DNS name or LAN IP clients use to `MCP_ALLOWED_HOSTS`. A reverse proxy
+must validate the public `Host` and pass an allowed `Host` upstream. Browser
+origins are checked separately against loopback and `MCP_ALLOWED_ORIGINS`.
+
 <span id="current-validation-record" class="legacy-anchor" aria-hidden="true"></span>
 <span id="named-client-test-details" class="legacy-anchor" aria-hidden="true"></span>
 
@@ -66,9 +79,15 @@ The manual entry has no documented custom HTTP bearer-header setting.
 ### VS Code
 
 The [desktop VS Code recipes](/getting-started/clients/#vs-code) prompt for passwords.
-For Agent Host, use environment references or a private `envFile` because
-interactive inputs prevent forwarding. Use **MCP: List Servers** to restart
-the server or inspect its output.
+Agent Host does not forward these editor-managed `.vscode/mcp.json` inputs. On
+the host running Copilot, put a native `mcpServers` entry in the workspace-root
+`.mcp.json` or `~/.copilot/mcp-config.json`. Use `${TRELLO_API_KEY}` and
+`${TRELLO_TOKEN}` references in stdio `env`, or `Bearer
+${TRELLO_MCP_BEARER_TOKEN}` in an HTTP `Authorization` header. Agent Host
+entries do not support interactive inputs or `envFile`. Claude Code also uses
+environment references in its own `.mcp.json`, with separate configuration
+fields. Use **MCP: List Servers** in desktop VS Code to restart the server or
+inspect its output.
 
 ### OpenCode
 

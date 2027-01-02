@@ -212,21 +212,27 @@ includes a valid token or session ID.
 
 ### The server reports that `Mcp-Session-Id` is required
 
-The first request must be an MCP `initialize` request without a session id. The
-server creates an in-memory session and the MCP transport returns its
-`Mcp-Session-Id`. The client must send that id on subsequent requests.
+Legacy `2025-11-25` HTTP clients must send an MCP `initialize` request without a
+session id first. The server creates an in-memory session and returns its
+`Mcp-Session-Id`. The client sends that id on subsequent requests. Modern
+`2026-07-28` HTTP clients use the stateless path and do not need an
+initialization session.
 
-This error usually means the client sent a tool or notification request before
-initializing, failed to retain the returned session id, or is not using a
-compatible Streamable HTTP implementation. Reconnect with the client instead
-of manufacturing a session header manually.
+For a legacy client, this error usually means it sent a tool or notification
+request before initialization, failed to retain the returned session id, or is
+not using a compatible Streamable HTTP implementation. Check that a proxy
+preserves the MCP protocol headers and session ID. Reconnect with the client
+instead of manufacturing a session header manually.
 
 ### The server reports `MCP session not found`
 
-The supplied session id does not identify a current in-memory session. Sessions
-are removed when their transport closes and are not preserved across process or
-container restarts. Disconnect and reconnect the MCP client so it sends a new
-`initialize` request. Reusing a cached session id returns HTTP `404`.
+The supplied legacy session id does not identify a current in-memory session.
+Sessions are removed when their transport closes and are not preserved across
+process or container restarts. Disconnect and reconnect the client so it sends
+a new `initialize` request. Reusing a cached session id returns HTTP `404`.
+Modern clients should not send a session ID. Check their configured protocol
+revision and verify that the reverse proxy forwards `Mcp-Method`, `Mcp-Name`,
+and `MCP-Protocol-Version` consistently.
 
 ### A local client cannot reach the HTTP service
 

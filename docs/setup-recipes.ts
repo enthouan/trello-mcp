@@ -50,6 +50,10 @@ export const VERIFY_EXAMPLE = `{
   "fullName": "Your Name"
 }`;
 
+function environmentReference(name: string): string {
+  return `\${${name}}`;
+}
+
 export const CLIENT_SETUPS = [
   {
     key: "codex",
@@ -252,7 +256,7 @@ bearer_token_env_var = "TRELLO_MCP_BEARER_TOKEN"`,
     reload:
       "Run MCP: List Servers, select trello, and start or restart it. Review the configuration before accepting VS Code's trust prompt.",
     secretNote:
-      "Password inputs keep both credential values out of mcp.json. These inputs target desktop VS Code; use private environment values for Agent Host portability.",
+      "Password inputs keep both credential values out of mcp.json. These inputs target desktop VS Code and are not forwarded by Agent Host.",
     docsLabel: "VS Code MCP configuration reference",
     docsUrl:
       "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
@@ -263,8 +267,18 @@ bearer_token_env_var = "TRELLO_MCP_BEARER_TOKEN"`,
       stdioHeading: "VS Code over stdio",
       afterStdio: "",
       httpHeading: "VS Code over Streamable HTTP",
-      afterHttp:
-        "Remove both `headers` and the unused bearer-token input when the server does not set `MCP_AUTH_TOKEN`. These password-input examples target desktop VS Code. Current VS Code Agent Host behavior does not forward servers that require interactive inputs; use environment references or a private `envFile` when that separate mode must start the server without a prompt.\n\nRun **MCP: List Servers**, select `trello`, and choose **Start**, **Restart**, or **Show Output**. Review the configuration before accepting VS Code's trust prompt, then use **Configure Tools** in Chat to confirm that Trello tools are available.\n\nReferences:\n[VS Code MCP server guide](https://code.visualstudio.com/docs/agent-customization/mcp-servers)\nand\n[MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration).",
+      afterHttp: [
+        "Remove both `headers` and the unused bearer-token input when the server does not set `MCP_AUTH_TOKEN`. These password-input examples target desktop VS Code. Agent Host does not forward the editor-managed `.vscode/mcp.json` inputs.",
+        "\n\nFor GitHub Copilot Agent Host, configure a native `mcpServers` entry on the host running Copilot in the workspace-root `.mcp.json` or `~/.copilot/mcp-config.json`. Use `",
+        environmentReference("TRELLO_API_KEY"),
+        "` and `",
+        environmentReference("TRELLO_TOKEN"),
+        "` references in stdio `env`, or `Bearer ",
+        environmentReference("TRELLO_MCP_BEARER_TOKEN"),
+        "` in the HTTP `Authorization` header. Agent Host does not support interactive inputs or `envFile` for these entries. Claude Code also supports environment references in its own `.mcp.json`, with its separate configuration fields.",
+        "\n\nRun **MCP: List Servers**, select `trello`, and choose **Start**, **Restart**, or **Show Output**. Review the configuration before accepting VS Code's trust prompt, then use **Configure Tools** in Chat to confirm that Trello tools are available.",
+        "\n\nReferences:\n[VS Code MCP server guide](https://code.visualstudio.com/docs/agent-customization/mcp-servers)\nand\n[MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration).",
+      ].join(""),
     },
   },
   {
@@ -316,7 +330,7 @@ bearer_token_env_var = "TRELLO_MCP_BEARER_TOKEN"`,
 }`,
     },
     reload:
-      "Relaunch OpenCode and run opencode2 mcp list. OpenCode does not currently promise hot reload after direct configuration edits.",
+      "Relaunch OpenCode and run opencode mcp list. OpenCode does not currently promise hot reload after direct configuration edits.",
     secretNote:
       "Keep the environment that supplies TRELLO_API_KEY and TRELLO_TOKEN private.",
     docsLabel: "OpenCode MCP documentation",
@@ -329,7 +343,7 @@ bearer_token_env_var = "TRELLO_MCP_BEARER_TOKEN"`,
       afterStdio: "",
       httpHeading: "OpenCode over Streamable HTTP",
       afterHttp:
-        "Remove `headers` when HTTP bearer authentication is disabled.\n\nOpenCode's documentation does not promise hot reload after direct config edits, so relaunch it and run `opencode2 mcp list` to inspect connection status. Its default Code Mode groups MCP tools under the normalized server name; set `codemode: false` only if you deliberately want all MCP tools exposed individually to the model.\n\nReference: [OpenCode MCP server documentation](https://opencode.ai/v2/docs/mcp-servers).",
+        "Remove `headers` when HTTP bearer authentication is disabled.\n\nOpenCode's documentation does not promise hot reload after direct config edits, so relaunch it and run `opencode mcp list` to inspect connection status. Its default Code Mode groups MCP tools under the normalized server name; set `codemode: false` only if you deliberately want all MCP tools exposed individually to the model.\n\nReference: [OpenCode MCP server documentation](https://opencode.ai/v2/docs/mcp-servers).",
     },
   },
 ] as const satisfies readonly ClientSetup[];

@@ -574,6 +574,53 @@ describe("live smoke config", () => {
     expect(config.requirePublicBoard).toBe(false);
   });
 
+  it("replaces a run id that contains a configured credential", () => {
+    const config = loadLiveSmokeConfig(
+      {
+        TRELLO_API_KEY: "key1",
+        TRELLO_LIVE_SMOKE: "1",
+        TRELLO_LIVE_SMOKE_BOARD_ID: "board1",
+        TRELLO_LIVE_SMOKE_RUN_ID: "run-token1-private",
+        TRELLO_TOKEN: "token1",
+      },
+      new Date("2026-06-14T10:11:12.123Z"),
+    );
+    expect(config.runId).toBe("local-2026-06-14T10-11-12-123Z");
+    expect(config.runId).not.toContain("token1");
+  });
+
+  it("does not reuse board refs, paths, or URLs as public smoke run markers", () => {
+    const now = new Date("2026-06-14T10:11:12.123Z");
+    for (const marker of [
+      "run-board1-private",
+      "/private/board-path",
+      "https://private.invalid/b/board1?token=secret",
+    ]) {
+      const config = loadLiveSmokeConfig(
+        {
+          TRELLO_API_KEY: "key1",
+          TRELLO_LIVE_SMOKE: "1",
+          TRELLO_LIVE_SMOKE_BOARD_ID: "board1",
+          TRELLO_LIVE_SMOKE_RUN_ID: marker,
+          TRELLO_TOKEN: "token1",
+        },
+        now,
+      );
+      expect(config.runId).toBe("local-2026-06-14T10-11-12-123Z");
+    }
+    const safe = loadLiveSmokeConfig(
+      {
+        TRELLO_API_KEY: "key1",
+        TRELLO_LIVE_SMOKE: "1",
+        TRELLO_LIVE_SMOKE_BOARD_ID: "board1",
+        TRELLO_LIVE_SMOKE_RUN_ID: "release-candidate-12",
+        TRELLO_TOKEN: "token1",
+      },
+      now,
+    );
+    expect(safe.runId).toBe("release-candidate-12");
+  });
+
   it("rejects non-board URLs without echoing credential query strings", () => {
     const credentialUrl =
       "https://api.trello.com/b/board1?key=secret-key&token=secret-token";
@@ -686,6 +733,7 @@ describe("live smoke flow", () => {
     });
     expect(JSON.stringify(logs)).not.toContain("secret-key");
     expect(JSON.stringify(logs)).not.toContain("secret-token");
+    expect(JSON.stringify(logs)).not.toContain("board1");
   });
 
   it("requires a public board before hosted smoke output or writes", async () => {
@@ -717,13 +765,52 @@ describe("live smoke flow", () => {
     expect(result.failures).toEqual([
       "Configured live smoke board must be public when TRELLO_LIVE_REQUIRE_PUBLIC_BOARD=1.",
     ]);
-    expect(fake.calls.map(({ name }) => name)).toEqual([
-      "auth_whoami",
-      "auth_token_info",
-      "board_get",
-    ]);
+    expect(fake.calls.map(({ name }) => name)).toEqual(["board_get"]);
     expect(fake.state.cards.size).toBe(0);
     expect(fake.state.labels.size).toBe(0);
+    expect(fake.state.lists.size).toBe(0);
+  });
+
+  it("blocks every write when any required protocol probe fails", async () => {
+    const fake = createFakeSmokeInvoker();
+    let probeBoard: string | undefined;
+    let thrown: unknown;
+    try {
+      await runLiveSmokeFlow({
+        boardRef: "board1",
+        invoke: fake.invoke,
+        protocolProbe: async (boardId) => {
+          probeBoard = boardId;
+          return [
+            {
+              mode: "legacy",
+              protocolEra: "legacy",
+              protocolVersion: "2025-11-25",
+              status: "failed",
+              transport: "stdio",
+              toolCount: 0,
+              failureStage: "call",
+            },
+          ];
+        },
+        requirePublicBoard: true,
+        runId: "probe-failure",
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(LiveSmokeRunError);
+    const result = (thrown as LiveSmokeRunError).result;
+    expect(probeBoard).toBe("board1");
+    expect(fake.calls.map(({ name }) => name)).toEqual([
+      "board_get",
+      "list_boards",
+    ]);
+    expect(result.protocolEvidence).toHaveLength(1);
+    expect(result.boardResolved).toBe(true);
+    expect(result.cleanup.attempted).toEqual([]);
+    expect(result.cleanup.verificationStatus).toBe("not_run");
     expect(fake.state.lists.size).toBe(0);
   });
 

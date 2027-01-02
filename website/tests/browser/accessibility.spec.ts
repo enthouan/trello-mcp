@@ -213,6 +213,43 @@ test("request-flow diagram is accessible, theme-aware, and scrolls internally", 
   await expect(
     figure.getByRole("img", { name: "How a trello-mcp tool call travels" }),
   ).toBeVisible();
+  const labelContainment = await figure.locator("svg").evaluate((svg) => {
+    const card = svg
+      .querySelector<SVGRectElement>("[data-flow-transport-card]")
+      ?.getBBox();
+    const labels = [
+      ...svg.querySelectorAll<SVGTextElement>("[data-flow-transport-label]"),
+    ].map((label) => {
+      const box = label.getBBox();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    });
+    return card
+      ? {
+          card: {
+            x: card.x,
+            y: card.y,
+            width: card.width,
+            height: card.height,
+          },
+          labels,
+        }
+      : undefined;
+  });
+  expect(labelContainment?.labels).toHaveLength(4);
+  for (const label of labelContainment?.labels ?? []) {
+    expect(label.x).toBeGreaterThanOrEqual(
+      labelContainment?.card.x ?? Infinity,
+    );
+    expect(label.y).toBeGreaterThanOrEqual(
+      labelContainment?.card.y ?? Infinity,
+    );
+    expect(label.x + label.width).toBeLessThanOrEqual(
+      (labelContainment?.card.x ?? 0) + (labelContainment?.card.width ?? 0),
+    );
+    expect(label.y + label.height).toBeLessThanOrEqual(
+      (labelContainment?.card.y ?? 0) + (labelContainment?.card.height ?? 0),
+    );
+  }
   await expect(
     figure.getByRole("link", {
       name: "Open the full-size diagram",

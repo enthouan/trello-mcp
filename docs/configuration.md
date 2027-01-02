@@ -212,8 +212,9 @@ access controls are still required where applicable.
 For Compose, put the assignments in the project's `.env` file or export them
 from the shell running Compose. Recreate the service with `docker compose up -d`
 after changing them. Restart a direct server or relaunch its stdio child, then
-reconnect the MCP client. Each instance uses one fixed selection across its
-sessions. Run separate instances to give different workflows different tools.
+reconnect the MCP client. Each instance uses one fixed selection for every
+connection and request. Run separate instances to give different workflows
+different tools.
 Calling an excluded or unknown name returns a top-level JSON-RPC error with
 code `-32602` and message `Tool not found` before any Trello request.
 For selected tools, input validation, Trello permission or API failures, and
