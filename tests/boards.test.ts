@@ -68,9 +68,13 @@ describe("board tools", () => {
           prefs_permissionLevel: "private",
         },
         resourceType: "board creation",
-        resourceId: "Roadmap",
       }),
     );
+    expect(
+      (
+        trello.request.mock.calls[0] as unknown as [unknown, unknown, object]
+      )[2],
+    ).not.toHaveProperty("resourceId");
   });
 
   it("creates a board with optional description, workspace, and permission level", async () => {
@@ -118,9 +122,13 @@ describe("board tools", () => {
           prefs_permissionLevel: "org",
         },
         resourceType: "board creation",
-        resourceId: "Roadmap",
       }),
     );
+    expect(
+      (
+        trello.request.mock.calls[0] as unknown as [unknown, unknown, object]
+      )[2],
+    ).not.toHaveProperty("resourceId");
   });
 
   it("rejects invalid board creation input before requesting Trello", () => {

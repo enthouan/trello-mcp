@@ -57,9 +57,13 @@ describe("search tools", () => {
           members_limit: 10,
         }),
         resourceType: "search",
-        resourceId: "search rollout",
       }),
     );
+    expect(
+      (
+        trello.request.mock.calls[0] as unknown as [unknown, unknown, object]
+      )[2],
+    ).not.toHaveProperty("resourceId");
   });
 
   it("passes search scopes, result types, limits, and inclusion flags", async () => {
@@ -205,7 +209,7 @@ describe("search tools", () => {
     );
   });
 
-  it("uses the query as unscoped member search resource metadata", async () => {
+  it("omits unscoped member search text from resource metadata", async () => {
     const tool = getSearchTool("search_members");
     const trello = {
       request: vi.fn(async () => [{ id: "member1", username: "ada" }]),
@@ -222,9 +226,14 @@ describe("search tools", () => {
       expect.anything(),
       expect.objectContaining({
         resourceType: "member search",
-        resourceId: "Ada",
       }),
     );
+    const request = trello.request.mock.calls[0] as unknown as [
+      unknown,
+      unknown,
+      object,
+    ];
+    expect(request[2]).not.toHaveProperty("resourceId");
   });
 
   it("validates search inputs before requesting Trello", () => {

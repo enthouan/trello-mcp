@@ -5,7 +5,7 @@ client chooses a tool and supplies structured inputs; the server validates that
 call, performs the corresponding Trello request, parses the response with the
 tool's configured schema, and returns JSON to the client.
 
-![Diagram showing an MCP client sending a typed tool call to trello-mcp over local stdio or sessionful Streamable HTTP. trello-mcp reads Trello credentials only at the REST API boundary, validates the response, and returns a result while Trello remains the source of truth.](assets/how-it-works/request-flow.svg)
+![Diagram showing an MCP client sending a typed tool call to trello-mcp over local stdio or Streamable HTTP. Legacy HTTP clients use a session; modern HTTP requests are stateless. trello-mcp reads Trello credentials only at the REST API boundary, validates the response, and returns a result while Trello remains the source of truth.](assets/how-it-works/request-flow.svg)
 
 The server does not maintain a second copy of boards, cards, or activity. Trello
 remains the source of truth for persistent data and access control.
@@ -25,11 +25,12 @@ invocation:
    attachment root, and rate-limit and retry settings. Before either transport
    starts, the server resolves the enabled and disabled tool names against its
    built-in catalog. Invalid entries stop startup. A valid selection can be empty.
-2. **Establish an MCP connection.** Before invoking a tool, the client
-   initializes either a child process over `stdio` or an HTTP session at `/mcp`,
-   then requests the tool catalog and chooses a named tool. Only selected
-   definitions are registered. Calling an excluded or unknown name returns
-   the top-level JSON-RPC error `-32602` (`Tool not found`) before a handler runs.
+2. **Establish an MCP connection.** Before invoking a tool, the client connects
+   over `stdio` or Streamable HTTP and requests the tool catalog. Legacy HTTP
+   clients initialize a session; modern HTTP clients can discover and call tools
+   without one. Only selected definitions are registered. Calling an excluded
+   or unknown name returns the top-level JSON-RPC error `-32602` (`Tool not
+   found`) before a handler runs.
 3. **Validate tool input.** Each registered tool has a Zod input schema. Empty
    IDs, missing required values, unsupported enums, malformed URLs, and invalid
    field-specific combinations fail before a Trello request is sent. A
@@ -106,11 +107,24 @@ its configuration are part of the secret-handling boundary.
 
 ### Direct Streamable HTTP
 
-With `TRANSPORT=http`, the Node process serves sessionful Streamable HTTP at
-`/mcp` at `HOST:PORT`, defaulting to `127.0.0.1:3000`. A non-loopback bind
+With `TRANSPORT=http`, the Node process serves both legacy sessionful and modern
+stateless Streamable HTTP at `/mcp` on `HOST:PORT`, defaulting to
+`127.0.0.1:3000`. A non-loopback bind
 requires `MCP_AUTH_TOKEN` by default. Before session handling, every method
 checks any supplied browser origin against loopback and `MCP_ALLOWED_ORIGINS`.
-Native clients can omit `Origin`.
+It also checks `Host` against loopback, the concrete bind hostname, and
+`MCP_ALLOWED_HOSTS` before reading a request body. Native clients can omit
+`Origin`.
+
+The SDK routes 2025-era clients through the sessionful transport. Modern
+2026-07-28 requests use the SDK's stateless handler and do not need an
+initialization session. Both paths use the same process-wide `TrelloClient` and
+rate limiter. `tools/list` advertises private cache scope with a zero-second
+TTL, so clients should request the catalog again when needed. A reverse proxy
+that rewrites `Host` must configure the exact upstream hostname in
+`MCP_ALLOWED_HOSTS`; forwarded host headers are ignored. A wildcard bind does
+not allow every hostname: add the DNS name or LAN address clients use to
+`MCP_ALLOWED_HOSTS` for direct network access.
 
 `/mcp` is the only MCP route. Requests to any other non-health path return
 `404` instead of reaching the MCP transport.
@@ -141,7 +155,7 @@ settings.
 
 ## HTTP sessions
 
-The HTTP transport is intentionally sessionful:
+Legacy 2025-era HTTP clients use sessionful Streamable HTTP:
 
 1. An MCP `initialize` request without a session ID creates a new transport and
    assigns a random MCP session ID.
@@ -157,11 +171,16 @@ needs routing that keeps a session on the process that created it, or another
 design that preserves that process-local state. `trello-mcp` does not provide a
 shared session store.
 
-HTTP sessions have separate MCP server and transport instances. Every session
-uses the tool selection fixed at process startup and shares the process's
-`TrelloClient`. Requests therefore pass through the same local
-pacing and 429-retry implementation, rather than receiving a client instance
-per session.
+Each legacy session has its own MCP server and transport instance. Every
+session uses the tool selection fixed at process startup and shares the
+process's `TrelloClient`. Modern requests create SDK-managed per-request server
+instances and use that same shared client. All requests pass through one local
+pacing and 429-retry implementation.
+
+Cancellation stops a request waiting for rate-limit capacity or retry backoff
+and aborts downstream fetches when possible. A cancelled write may already have
+reached Trello; there is no rollback. Inspect the target in Trello before
+retrying an interrupted mutation.
 
 ## Authentication boundaries
 

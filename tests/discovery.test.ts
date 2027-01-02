@@ -6,14 +6,16 @@ import { Writable } from "node:stream";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
-  ErrorCode,
+  Client,
   LATEST_PROTOCOL_VERSION,
-  McpError,
-  ToolSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+  ProtocolError,
+  ProtocolErrorCode,
+  SdkErrorCode,
+  SdkHttpError,
+} from "@modelcontextprotocol/client";
+import { ToolSchema } from "@modelcontextprotocol/core";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -25,6 +27,7 @@ import {
   dockerClientEnvironment,
   expectedToolDefinitions,
   inspectDiscovery,
+  isMethodNotFoundResponse,
   safeHealthEvidence,
   safeImageIdentity,
   validateProtocolStdout,
@@ -305,7 +308,7 @@ describe("credential-independent MCP discovery", () => {
         expect(actual?.inputSchema).toEqual(
           z.toJSONSchema(definition.inputSchema, {
             io: "input",
-            target: "draft-7",
+            target: "draft-2020-12",
           }),
         );
         for (const property of Object.values(
@@ -341,7 +344,7 @@ describe("credential-independent MCP discovery", () => {
       request: vi
         .fn()
         .mockRejectedValue(
-          new McpError(ErrorCode.MethodNotFound, "unsupported"),
+          new ProtocolError(ProtocolErrorCode.MethodNotFound, "unsupported"),
         ),
     });
     const client = fake([{ tools: [a], nextCursor: "next" }, { tools: [b] }]);
@@ -363,6 +366,48 @@ describe("credential-independent MCP discovery", () => {
       ).rejects.toThrow();
   });
 
+  it("treats only an exact JSON-RPC MethodNotFound body as an unsupported 404", async () => {
+    const tool = ToolSchema.parse({
+      name: "read",
+      description: "Read a card",
+      inputSchema: { type: "object" },
+    });
+    const methodNotFound = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: ProtocolErrorCode.MethodNotFound,
+        message: "Method not found",
+      },
+    });
+    const unrelatedNotFound = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: ProtocolErrorCode.InvalidRequest,
+        message: "Invalid request",
+      },
+    });
+    expect(isMethodNotFoundResponse(methodNotFound)).toBe(true);
+    expect(isMethodNotFoundResponse(unrelatedNotFound)).toBe(false);
+    expect(isMethodNotFoundResponse("not JSON")).toBe(false);
+
+    const failure = new SdkHttpError(
+      SdkErrorCode.ClientHttpNotImplemented,
+      "HTTP 404",
+      { status: 404, text: unrelatedNotFound },
+    );
+    const client = {
+      getServerVersion: () => ({ name: "trello-mcp", version }),
+      getServerCapabilities: () => ({ tools: { listChanged: true } }),
+      listTools: vi.fn().mockResolvedValue({ tools: [tool] }),
+      request: vi.fn().mockRejectedValue(failure),
+    };
+    await expect(
+      inspectDiscovery(client as never, [tool], version),
+    ).rejects.toBe(failure);
+  });
+
   it("rejects stale descriptions, schemas, or metadata with unchanged names and version", async () => {
     const annotations = {
       readOnlyHint: true,
@@ -374,7 +419,6 @@ describe("credential-independent MCP discovery", () => {
       name: "read",
       description: "Read one card",
       annotations,
-      execution: { taskSupport: "forbidden" },
       inputSchema: {
         type: "object",
         properties: { id: { type: "string" } },
@@ -384,7 +428,7 @@ describe("credential-independent MCP discovery", () => {
     for (const stale of [
       { ...expected, description: "Old description" },
       { ...expected, inputSchema: { ...expected.inputSchema, required: [] } },
-      { ...expected, execution: { taskSupport: "required" } },
+      { ...expected, execution: { taskSupport: "forbidden" } },
       { ...expected, annotations: undefined },
       {
         ...expected,
@@ -424,7 +468,10 @@ describe("credential-independent MCP discovery", () => {
             return method === "resources/list"
               ? { resources: [] }
               : { prompts: [] };
-          throw new McpError(ErrorCode.MethodNotFound, "unsupported");
+          throw new ProtocolError(
+            ProtocolErrorCode.MethodNotFound,
+            "unsupported",
+          );
         }),
       };
       await expect(

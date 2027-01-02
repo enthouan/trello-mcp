@@ -276,6 +276,7 @@ attachment-upload requirements.
 | `HOST` | no | `127.0.0.1` | Direct HTTP listener address. Both Compose files set `0.0.0.0` inside the container. |
 | `MCP_AUTH_TOKEN` | for non-loopback HTTP binds by default | | A separate secret for clients. When set, every request to `/mcp` requires `Authorization: Bearer <token>`. |
 | `MCP_ALLOWED_ORIGINS` | no | | Comma-separated exact browser origins allowed at `/mcp`, in addition to loopback origins. Native clients can omit `Origin`. |
+| `MCP_ALLOWED_HOSTS` | no | | Comma-separated exact HTTP `Host` names for direct DNS/LAN clients or trusted reverse proxies that rewrite `Host`. Use hostnames or IP addresses without schemes, ports, paths, or wildcards. Forwarded host headers are ignored. |
 | `ALLOW_UNAUTHENTICATED_EXPOSURE` | no | `false` | Set `true` to permit a non-loopback HTTP listener without a token when another layer controls access. A configured token is always enforced. |
 | `TRELLO_ATTACHMENT_UPLOAD_ROOT` | no | | Absolute server-side directory that enables local file attachment uploads. Leave unset to disable local uploads. |
 | `TRELLO_ENABLED_TOOLS` | no | All built-in tools | Restrict this instance to the exact, case-sensitive tool names in a comma-separated list. |
@@ -683,6 +684,7 @@ MCP client
 - Logs redact `TRELLO_API_KEY`, `TRELLO_TOKEN`, `MCP_AUTH_TOKEN`, authorization headers, and common key/token fields.
 - Trello API requests use HTTPS.
 - Direct HTTP binds to loopback by default. For remote access, set `MCP_AUTH_TOKEN` and use HTTPS. Add each trusted remote browser client's exact origin to `MCP_ALLOWED_ORIGINS`.
+- HTTP `/mcp` also validates the `Host` header before reading request bodies. It permits loopback names and the concrete configured bind host. For direct DNS/LAN access on a wildcard bind, or when a trusted reverse proxy rewrites `Host`, list the exact hostname or IP address in `MCP_ALLOWED_HOSTS`; `X-Forwarded-Host` is not trusted.
 - Local file attachment uploads are disabled unless `TRELLO_ATTACHMENT_UPLOAD_ROOT` is configured; upload paths are restricted to that directory.
 - Tests use mocks and injected fetchers instead of live Trello calls.
 - Do not publish `.env` files or paste tokens into issues and PRs.

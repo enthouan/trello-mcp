@@ -1,16 +1,38 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { validateHostHeader } from "@modelcontextprotocol/server";
 import type { Config } from "./config.js";
 import { writeJson } from "./health.js";
-import { isAllowedHttpOrigin } from "./http-host.js";
+import {
+  allowedHttpHostnames,
+  hostAuthorityHostname,
+  isAllowedHttpOrigin,
+} from "./http-host.js";
 
-type HttpAuthConfig = Pick<Config, "MCP_AUTH_TOKEN" | "MCP_ALLOWED_ORIGINS">;
+type HttpAuthConfig = Pick<Config, "MCP_AUTH_TOKEN" | "MCP_ALLOWED_ORIGINS"> &
+  Partial<Pick<Config, "HOST" | "MCP_ALLOWED_HOSTS">>;
 
 export function authorizeHttpMcpRequest(
   config: HttpAuthConfig,
   req: IncomingMessage,
   res: ServerResponse,
 ): boolean {
+  const host = req.headers.host;
+  const hostHeader = Array.isArray(host) ? undefined : host;
+  const allowedHosts = allowedHttpHostnames(
+    config.HOST ?? "127.0.0.1",
+    config.MCP_ALLOWED_HOSTS ?? [],
+  );
+  const hostName = hostAuthorityHostname(hostHeader);
+  if (
+    !hostName ||
+    !allowedHosts.some((allowed) => allowed.toLowerCase() === hostName) ||
+    !validateHostHeader(hostHeader, allowedHosts).ok
+  ) {
+    writeJson(res, 403, { error: "forbidden host" });
+    return false;
+  }
+
   const origin = req.headers.origin;
   if (
     origin !== undefined &&

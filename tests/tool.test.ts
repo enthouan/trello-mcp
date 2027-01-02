@@ -1,8 +1,14 @@
-import { ToolAnnotationsSchema } from "@modelcontextprotocol/sdk/types.js";
+import { Client } from "@modelcontextprotocol/client";
+import { ToolAnnotationsSchema } from "@modelcontextprotocol/core";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { loadConfig } from "../src/config.js";
+import { createServer } from "../src/server.js";
+import { TrelloClient } from "../src/trello/client.js";
 import { allTools } from "../src/trello/tools.js";
 import { PermissionError } from "../src/utils/errors.js";
+import { createLogger } from "../src/utils/logger.js";
 import { defineTool, registerTool } from "../src/utils/tool.js";
 
 const fixtureAnnotations = {
@@ -23,7 +29,14 @@ const trello = {
     operation(),
 };
 
-type RegisteredHandler = (input: unknown) => Promise<unknown>;
+type RegisteredHandler = (
+  input: unknown,
+  context: { mcpReq: { signal: AbortSignal } },
+) => Promise<unknown>;
+
+function requestContext(): { mcpReq: { signal: AbortSignal } } {
+  return { mcpReq: { signal: new AbortController().signal } };
+}
 
 function fakeServer(): {
   server: { registerTool: ReturnType<typeof vi.fn> };
@@ -43,7 +56,10 @@ function fakeServer(): {
 
 describe("registerTool", () => {
   it("rejects invalid input before the handler runs", async () => {
-    const { server, handlers } = fakeServer();
+    const server = new McpServer(
+      { name: "tool-validation-test", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
     const handler = vi.fn(async () => ({ ok: true }));
     const tool = defineTool({
       name: "test_tool",
@@ -53,15 +69,137 @@ describe("registerTool", () => {
       handler,
     });
 
-    registerTool(server as never, tool, {
+    registerTool(server, tool, {
       trello: trello as never,
       logger: logger as never,
     });
-
-    await expect(handlers[0]?.({ id: "" })).rejects.toMatchObject({
-      code: -32602,
+    const [serverTransport, clientTransport] =
+      InMemoryTransport.createLinkedPair();
+    const client = new Client({
+      name: "tool-validation-test",
+      version: "1.0.0",
     });
-    expect(handler).not.toHaveBeenCalled();
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      await expect(
+        client.callTool({ name: tool.name, arguments: { id: "" } }),
+      ).resolves.toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("Input validation error") }],
+      });
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("applies input defaults and transforms exactly once on the SDK wire", async () => {
+    const server = new McpServer(
+      { name: "tool-schema-test", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
+    let transformCount = 0;
+    const handler = vi.fn(async (input: { value: string; count: number }) => ({
+      value: input.value,
+      count: input.count,
+    }));
+    const tool = defineTool({
+      name: "test_schema_tool",
+      description: "test complete Standard Schema registration",
+      annotations: fixtureAnnotations,
+      inputSchema: z.object({
+        value: z.string().transform((value) => {
+          transformCount += 1;
+          return value.trim();
+        }),
+        count: z.number().default(3),
+      }),
+      handler,
+    });
+    registerTool(server, tool, {
+      trello: trello as never,
+      logger: logger as never,
+    });
+    const [serverTransport, clientTransport] =
+      InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "tool-schema-test", version: "1.0.0" });
+    try {
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      await expect(
+        client.callTool({
+          name: tool.name,
+          arguments: { value: "  normalized  " },
+        }),
+      ).resolves.toMatchObject({
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ value: "normalized", count: 3 }, null, 2),
+          },
+        ],
+      });
+      expect(handler).toHaveBeenCalledWith(
+        { value: "normalized", count: 3 },
+        expect.objectContaining({ requestId: expect.any(String) }),
+      );
+      expect(transformCount).toBe(1);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("propagates an SDK-cancelled tools/call into the mocked Trello fetch", async () => {
+    const config = loadConfig({
+      TRELLO_API_KEY: "synthetic-sdk-cancel-key",
+      TRELLO_TOKEN: "synthetic-sdk-cancel-token",
+      TRANSPORT: "stdio",
+      LOG_LEVEL: "silent",
+    });
+    let requestSignal: AbortSignal | undefined;
+    let startedResolve: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      startedResolve = resolve;
+    });
+    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      requestSignal = init?.signal ?? undefined;
+      if (!requestSignal)
+        throw new Error("Expected the request to carry an abort signal.");
+      startedResolve?.();
+      return new Promise<Response>((_resolve, reject) => {
+        requestSignal?.addEventListener(
+          "abort",
+          () => reject(requestSignal?.reason),
+          { once: true },
+        );
+      });
+    });
+    const appLogger = createLogger(config);
+    const trello = new TrelloClient(config, { fetcher, logger: appLogger });
+    const app = createServer(config, appLogger, { trello });
+    const [serverTransport, clientTransport] =
+      InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "cancellation-test", version: "1.0.0" });
+    try {
+      await app.mcp.connect(serverTransport);
+      await client.connect(clientTransport);
+      const controller = new AbortController();
+      const pending = client.callTool(
+        { name: "auth_whoami", arguments: {} },
+        { signal: controller.signal },
+      );
+      await started;
+      controller.abort("synthetic-cancellation-reason");
+      await expect(pending).rejects.toThrow();
+      await vi.waitFor(() => expect(requestSignal?.aborted).toBe(true));
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      await client.close();
+      await app.mcp.close();
+    }
   });
 
   it("forwards annotations unchanged and wraps successful output as JSON text", async () => {
@@ -82,7 +220,9 @@ describe("registerTool", () => {
     expect(server.registerTool.mock.calls[0]?.[1].annotations).toBe(
       fixtureAnnotations,
     );
-    await expect(handlers[0]?.({ id: "card1" })).resolves.toEqual({
+    await expect(
+      handlers[0]?.({ id: "card1" }, requestContext()),
+    ).resolves.toEqual({
       content: [
         { type: "text", text: JSON.stringify({ id: "card1" }, null, 2) },
       ],
@@ -109,14 +249,15 @@ describe("registerTool", () => {
       logger: logger as never,
     });
 
-    await expect(handlers[0]?.({ boardId: "private-board" })).rejects.toEqual(
+    await expect(
+      handlers[0]?.({ boardId: "private-board" }, requestContext()),
+    ).rejects.toEqual(
       expect.objectContaining({
         code: -32600,
         message: expect.stringContaining("lacks the required permission"),
         data: {
           status: 403,
           resourceType: "board",
-          resourceId: "private-board",
         },
       }),
     );
@@ -147,9 +288,9 @@ describe("registerTool", () => {
       logger: logger as never,
     });
 
-    await expect(handlers[0]?.({ cardId: privateResource })).rejects.toEqual(
-      expect.objectContaining({ code: -32600 }),
-    );
+    await expect(
+      handlers[0]?.({ cardId: privateResource }, requestContext()),
+    ).rejects.toEqual(expect.objectContaining({ code: -32600 }));
     expect(logger.warn).toHaveBeenCalledWith(
       expect.objectContaining({
         errorType: "PermissionError",
@@ -165,6 +306,37 @@ describe("registerTool", () => {
     expect(logged).not.toContain("secret-key");
     expect(logged).not.toContain("secret-token");
     expect(logged).not.toContain("private upstream response");
+  });
+
+  it("replaces unclassified error messages before returning or logging them", async () => {
+    logger.warn.mockClear();
+    const { server, handlers } = fakeServer();
+    const secret = "private-path?key=sentinel-key&token=sentinel-token";
+    const tool = defineTool({
+      name: "test_unknown_error",
+      description: "test safe unknown error handling",
+      annotations: fixtureAnnotations,
+      inputSchema: z.object({}),
+      handler: async () => {
+        throw new Error(secret);
+      },
+    });
+    registerTool(server as never, tool, {
+      trello: trello as never,
+      logger: logger as never,
+    });
+
+    await expect(handlers[0]?.({}, requestContext())).rejects.toMatchObject({
+      code: -32603,
+      message: "Tool operation failed.",
+    });
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(secret);
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(
+      "sentinel-key",
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(
+      "sentinel-token",
+    );
   });
 });
 

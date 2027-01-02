@@ -38,6 +38,7 @@ without opening an HTTP listener. The MCP client checks protocol responsiveness.
 | `HOST` | No listener. | Sets the bind address (default `127.0.0.1`). | Fixed to `0.0.0.0` for port forwarding. |
 | `MCP_AUTH_TOKEN` | Not used. | Required for non-loopback binds by default. | Required by default, even with host-loopback publication. |
 | `MCP_ALLOWED_ORIGINS` | Not used. | Allows additional exact browser origins. | Forwarded. |
+| `MCP_ALLOWED_HOSTS` | Not used. | Allows exact `Host` names for direct DNS/LAN clients and trusted reverse proxies that rewrite the header. | Forwarded. |
 | `ALLOW_UNAUTHENTICATED_EXPOSURE` | Not used. | Permits a tokenless non-loopback bind when explicitly enabled. | Forwarded, default `false`. |
 | `TRELLO_ATTACHMENT_UPLOAD_ROOT` | May point to an absolute path on the local machine. | May point to an absolute path on the server. | Not forwarded or mounted by the checked-in files. An override is required. |
 | `TRELLO_ENABLED_TOOLS`, `TRELLO_DISABLED_TOOLS` | Set in the child's environment. | Set once for all sessions. | Both forwarded when supplied. |
@@ -72,6 +73,7 @@ confirm the configured member and token permissions before making a write.
 | --- | --- | --- | --- |
 | `TRANSPORT` | No | `http` | `http` starts the Streamable HTTP server. `stdio` connects over standard input/output and opens no network listener. |
 | `HOST` | No | `127.0.0.1` | Direct HTTP bind address. Use `::1` for IPv6 loopback or explicitly choose a wider address for remote clients. |
+| `MCP_ALLOWED_HOSTS` | No | Empty | Additional exact HTTP `Host` names for direct DNS/LAN clients or trusted reverse proxies. Use hostnames only, separated by commas, without schemes, ports, paths, or wildcards. |
 | `PORT` | No | `3000` | Positive integer from `1` through `65535`. Used only by the direct HTTP listener. |
 | `LOG_LEVEL` | No | `info` | `trace`, `debug`, `info`, `warn`, `error`, `fatal`, or `silent`. |
 
@@ -123,6 +125,7 @@ http://127.0.0.1:3000/readyz
 | --- | --- | --- | --- |
 | `MCP_AUTH_TOKEN` | Non-loopback HTTP by default | Unset | Every `/mcp` request must send `Authorization: Bearer <token>` when set. Empty or whitespace-only values count as unset. |
 | `MCP_ALLOWED_ORIGINS` | No | Empty | Additional exact browser origins, separated by commas. Include the scheme, hostname and any non-default port, e.g. `https://client.example.com,https://inspector.example.com:8443`. |
+| `MCP_ALLOWED_HOSTS` | No | Empty | Additional exact `Host` hostnames, separated by commas. The listener's concrete bind hostname and loopback names are allowed automatically. |
 | `ALLOW_UNAUTHENTICATED_EXPOSURE` | No | `false` | Set `true` only to run a non-loopback listener without a token under another access-control layer. The server always enforces a configured token. |
 
 The process validates the bind before starting HTTP. If a non-loopback bind is
@@ -130,6 +133,18 @@ refused, configure a token or choose a loopback `HOST` such as `127.0.0.1` or
 `::1`. If a direct launch previously relied on the system default to accept remote
 connections, set `HOST` explicitly to the intended interface. The guard applies to wildcard addresses (`0.0.0.0` and `::`), LAN IPs
 and other non-loopback hosts.
+
+Before reading a `/mcp` body, the server validates the request `Host` against
+`localhost`, loopback addresses, the concrete configured `HOST`, and exact
+`MCP_ALLOWED_HOSTS` entries. Ports are allowed and do not change the hostname
+match, so Docker port remapping works. Wildcard binds (`0.0.0.0` and `::`) do
+not make every Host acceptable. For direct DNS or LAN access, add the exact
+hostname or IP address clients use to `MCP_ALLOWED_HOSTS`. A reverse proxy that
+rewrites `Host` must list its resulting upstream hostname there. The server
+ignores `X-Forwarded-Host`; the proxy must validate its public Host and
+overwrite the upstream `Host` with a value the server permits. Malformed or
+duplicate Host, Origin, bearer, content-type, protocol-version, or session
+headers are rejected.
 
 Every HTTP method on `/mcp` accepts requests without an `Origin` header, as used
 by native MCP clients. When a browser sends an origin, it must be HTTP(S) on

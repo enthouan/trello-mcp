@@ -95,8 +95,32 @@ describe("loadConfig", () => {
       TRANSPORT: "http",
       HOST: "127.0.0.1",
       MCP_ALLOWED_ORIGINS: [],
+      MCP_ALLOWED_HOSTS: [],
       ALLOW_UNAUTHENTICATED_EXPOSURE: false,
     });
+  });
+
+  it("parses exact reverse-proxy Host allowlists", () => {
+    expect(
+      loadConfig({
+        ...baseEnv,
+        MCP_ALLOWED_HOSTS: " proxy.example, [2001:db8::1],proxy.example ",
+      }).MCP_ALLOWED_HOSTS,
+    ).toEqual(["proxy.example", "[2001:db8::1]"]);
+  });
+
+  it.each([
+    "*",
+    "https://proxy.example",
+    "proxy.example:8443",
+    "proxy.example/path",
+    "2130706433",
+    "0x7f000001",
+    "[0:0:0:0:0:0:0:1]",
+  ])("rejects non-exact Host allowlist entry %s", (host) => {
+    expect(() => loadConfig({ ...baseEnv, MCP_ALLOWED_HOSTS: host })).toThrow(
+      /exact hostnames only/,
+    );
   });
 
   it.each([

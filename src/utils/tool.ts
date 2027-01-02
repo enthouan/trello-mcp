@@ -1,5 +1,8 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import type {
+  McpServer,
+  ServerContext,
+  ToolAnnotations,
+} from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { TrelloClient } from "../trello/client.js";
 import { toAppError, toMcpError } from "./errors.js";
@@ -60,9 +63,9 @@ export function registerTool(
     {
       description: tool.description,
       annotations: tool.annotations,
-      inputSchema: zodObjectShape(tool.inputSchema),
+      inputSchema: tool.inputSchema,
     },
-    async (rawInput: unknown) => {
+    async (rawInput: unknown, requestContext: ServerContext) => {
       const requestId = crypto.randomUUID();
       const startedAt = performance.now();
       const logger = baseContext.logger.child({
@@ -71,14 +74,19 @@ export function registerTool(
       });
       logger.debug("tool invocation started");
       try {
-        const input = tool.inputSchema.parse(rawInput);
+        // McpServer validates the complete Standard Schema before invoking
+        // this callback. Re-parsing here would apply defaults and transforms
+        // twice for schemas that normalize their input.
+        const input = rawInput as z.infer<typeof tool.inputSchema>;
         const context = {
           ...baseContext,
           logger,
           requestId,
         };
-        const result = await baseContext.trello.withLogger(logger, () =>
-          tool.handler(input, context),
+        const result = await baseContext.trello.withLogger(
+          logger,
+          () => tool.handler(input, context),
+          requestContext.mcpReq.signal,
         );
         logger.debug(
           { durationMs: Math.round(performance.now() - startedAt) },
@@ -114,11 +122,4 @@ function safeErrorLogDetails(
       ? { statusCode: details.status }
       : {}),
   };
-}
-
-function zodObjectShape(schema: z.ZodType): z.ZodRawShape {
-  if ("shape" in schema && typeof schema.shape === "object") {
-    return schema.shape as z.ZodRawShape;
-  }
-  return {};
 }

@@ -1,4 +1,4 @@
-import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
 
 export type ErrorDetails = Record<
@@ -18,6 +18,7 @@ export class AppError extends Error {
 
 export class ConfigError extends AppError {}
 export class ValidationError extends AppError {}
+export class RequestCancelledError extends AppError {}
 export class AuthError extends AppError {}
 export class PermissionError extends AppError {}
 export class NotFoundError extends AppError {}
@@ -43,59 +44,71 @@ export function toAppError(error: unknown): AppError {
         .join("; "),
     });
   }
-  if (error instanceof Error) {
-    return new AppError(error.message);
-  }
-  return new AppError("An unknown error occurred.");
+  // Unclassified errors can contain filesystem paths, upstream response
+  // fragments, authenticated URLs, or request values. Known AppErrors above
+  // retain their actionable safe messages; unknown errors get a fixed one.
+  return new AppError("Tool operation failed.");
 }
 
-export function toMcpError(error: unknown): McpError {
+export function toMcpError(error: unknown): ProtocolError {
   const appError = toAppError(error);
+  const details = safeMcpErrorDetails(appError.details);
   if (appError instanceof ValidationError) {
-    return new McpError(
-      ErrorCode.InvalidParams,
+    return new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
       appError.message,
-      appError.details,
+      details,
     );
   }
   if (appError instanceof AuthError) {
-    return new McpError(
-      ErrorCode.InvalidRequest,
+    return new ProtocolError(
+      ProtocolErrorCode.InvalidRequest,
       appError.message,
-      appError.details,
+      details,
     );
   }
   if (appError instanceof PermissionError) {
-    return new McpError(
-      ErrorCode.InvalidRequest,
+    return new ProtocolError(
+      ProtocolErrorCode.InvalidRequest,
       appError.message,
-      appError.details,
+      details,
     );
   }
   if (appError instanceof NotFoundError) {
-    return new McpError(
-      ErrorCode.InvalidRequest,
+    return new ProtocolError(
+      ProtocolErrorCode.InvalidRequest,
       appError.message,
-      appError.details,
+      details,
     );
   }
   if (appError instanceof RateLimitError) {
-    return new McpError(
-      ErrorCode.InternalError,
+    return new ProtocolError(
+      ProtocolErrorCode.InternalError,
       appError.message,
-      appError.details,
+      details,
     );
   }
   if (appError instanceof TrelloApiError) {
-    return new McpError(
-      ErrorCode.InternalError,
+    return new ProtocolError(
+      ProtocolErrorCode.InternalError,
       appError.message,
-      appError.details,
+      details,
     );
   }
-  return new McpError(
-    ErrorCode.InternalError,
+  return new ProtocolError(
+    ProtocolErrorCode.InternalError,
     appError.message,
-    appError.details,
+    details,
   );
+}
+
+function safeMcpErrorDetails(
+  details: ErrorDetails | undefined,
+): ErrorDetails | undefined {
+  if (!details) return undefined;
+  const safe: ErrorDetails = {};
+  if (typeof details.status === "number") safe.status = details.status;
+  if (typeof details.resourceType === "string")
+    safe.resourceType = details.resourceType;
+  return Object.keys(safe).length > 0 ? safe : undefined;
 }

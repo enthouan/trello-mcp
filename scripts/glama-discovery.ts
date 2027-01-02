@@ -5,13 +5,13 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { ReadBuffer } from "@modelcontextprotocol/sdk/shared/stdio.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
-  InitializeResultSchema,
+  Client,
   type JSONRPCMessage,
-} from "@modelcontextprotocol/sdk/types.js";
+  ReadBuffer,
+  type Transport,
+} from "@modelcontextprotocol/client";
+import { InitializeResultSchema } from "@modelcontextprotocol/core";
 import { allTools } from "../src/trello/tools.js";
 import {
   assertMatchingInitialization,
